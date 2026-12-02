@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useAdminTheme } from "@/lib/admin-theme";
 import type { CourseCategory, CourseTag, Course } from "@/types";
 import RichTextEditor from "./RichTextEditor";
+import QuizEditor from "./QuizEditor";
+import { DEFAULT_PASS_MARK, normalizeQuestions, type QuizQuestion } from "@/lib/quiz";
 
 function tmpId() { return Math.random().toString(36).slice(2); }
 
@@ -15,6 +17,8 @@ interface WizardLesson {
   video_url: string;
   content: string;
   duration: number;
+  /** quiz lessons only: % needed to pass */
+  pass_mark?: number;
 }
 
 interface WizardSection {
@@ -42,6 +46,17 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
   const [fetchingDuration, setFetchingDuration] = useState<string | null>(null);
   const [error, setError] = useState("");
   const courseIdRef = useRef<string | undefined>(initialData?.id);
+  // Saved quiz questions per lesson id (null while loading)
+  const [quizMap, setQuizMap] = useState<Record<string, QuizQuestion[]> | null>(initialData?.id ? null : {});
+  useEffect(() => {
+    if (!initialData?.id) return;
+    fetch(`/api/courses/${initialData.id}/quizzes?edit=1`)
+      .then(r => (r.ok ? r.json() : []))
+      .then((all: { lesson_id: string; questions: unknown }[]) => {
+        setQuizMap(Object.fromEntries(all.map(q => [q.lesson_id, normalizeQuestions(q.questions)])));
+      })
+      .catch(() => setQuizMap({}));
+  }, [initialData?.id]);
 
   // Step 1
   const [title, setTitle] = useState(initialData?.title ?? "");
@@ -70,6 +85,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
           video_url: l.video_url ?? "",
           content: l.content ?? "",
           duration: l.duration ?? 0,
+          pass_mark: typeof l.pass_mark === "number" ? l.pass_mark : undefined,
         })),
       }));
     }
@@ -236,6 +252,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
           content: l.content || null,
           duration: l.duration,
           order: li,
+          ...(l.type === "quiz" ? { pass_mark: l.pass_mark ?? DEFAULT_PASS_MARK } : {}),
         })),
       })),
       is_free: isFree,
@@ -260,10 +277,13 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
     setAutoSaving(true);
     const endpoint = courseIdRef.current ? `/api/courses/${courseIdRef.current}` : "/api/courses";
     const method = courseIdRef.current ? "PATCH" : "POST";
+    // Auto-save must never change publish state: a live course stays live while Anne edits it.
+    const body: Record<string, unknown> = buildBody(true);
+    if (courseIdRef.current) delete body.published;
     const res = await fetch(endpoint, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildBody(true)),
+      body: JSON.stringify(body),
     });
     if (res.ok) {
       const data = await res.json();
@@ -642,7 +662,34 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
                       )}
 
                       {lesson.type === "quiz" && (
-                        <p className={`ml-10 text-xs italic ${sub}`}>Quiz builder coming soon.</p>
+                        <div className="ml-10 space-y-3" style={{ width: "calc(100% - 2.5rem)" }}>
+                          <textarea
+                            rows={2}
+                            value={lesson.content}
+                            onChange={e => updateLesson(section.id, lesson.id, "content", e.target.value)}
+                            placeholder="Instructions shown above the quiz (optional), e.g. Answer these 5 questions to check what you learnt in this section."
+                            className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none resize-y ${inputClass}`}
+                          />
+                          {quizMap === null ? (
+                            <p className={`text-xs ${sub}`}>Loading quiz…</p>
+                          ) : (
+                            <QuizEditor
+                              key={lesson.id}
+                              courseId={courseIdRef.current}
+                              lessonId={lesson.id}
+                              dark={dark}
+                              initialQuestions={quizMap[lesson.id] ?? []}
+                              ensureCourseId={async () => {
+                                if (!courseIdRef.current) await autoSave();
+                                return courseIdRef.current;
+                              }}
+                              passMark={lesson.pass_mark ?? DEFAULT_PASS_MARK}
+                              onPassMarkChange={v => updateLesson(section.id, lesson.id, "pass_mark", v)}
+                              onSaved={qs => setQuizMap(m => ({ ...(m ?? {}), [lesson.id]: qs }))}
+                              onDeleted={() => setQuizMap(m => { const n = { ...(m ?? {}) }; delete n[lesson.id]; return n; })}
+                            />
+                          )}
+                        </div>
                       )}
                     </div>
                   ))}
