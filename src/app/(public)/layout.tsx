@@ -5,6 +5,7 @@ import PublicThemeProvider from "@/components/public/PublicThemeProvider";
 import { CartProvider } from "@/contexts/CartContext";
 import CartDrawer from "@/components/public/CartDrawer";
 import FloatingTelegramButton from "@/components/public/FloatingTelegramButton";
+import PageViewTracker from "@/components/public/PageViewTracker";
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -25,6 +26,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
           <Footer />
         </div>
         <CartDrawer />
+        <PageViewTracker />
 
         {/* Floating Telegram CTA */}
         <FloatingTelegramButton />
