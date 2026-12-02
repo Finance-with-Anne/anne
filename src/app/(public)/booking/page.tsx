@@ -150,7 +150,7 @@ export default async function BookingPage() {
 
               {active.length > 0 && (
                 <p className="mt-5 text-center text-xs text-gray-400">
-                  Google Meet · Instant confirmation · Secure payment
+                  Zoom · Pick your own time · Secure payment
                 </p>
               )}
             </div>

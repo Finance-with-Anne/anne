@@ -3,37 +3,29 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resend, EMAIL_FROM } from "@/lib/resend";
 import { BookingConfirmationEmail } from "@/lib/emails/booking-confirmation";
 import { AdminBookingNotifyEmail } from "@/lib/emails/booking-admin-notify";
-import { createMeetEvent } from "@/lib/google-calendar";
+import { ZOOM_TIME_MARKER, zoomSchedulerUrl } from "@/lib/zoom-scheduler";
 import * as React from "react";
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? EMAIL_FROM;
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { session_id, slot_id, client_name, client_email, phone, answers } = body;
+  const { session_id, client_name, client_email, phone, answers } = body;
 
-  if (!client_name || !client_email || !session_id || !slot_id) {
+  if (!client_name || !client_email || !session_id) {
     return NextResponse.json({ error: "Missing required fields." }, { status: 400 });
   }
 
-  // Fetch session to check if paid
   const { data: session, error: sessionErr } = await supabaseAdmin
     .from("booking_sessions")
     .select("*, questions:booking_questions(*)")
     .eq("id", session_id)
+    .eq("is_active", true)
     .single();
   if (sessionErr || !session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
 
-  // Fetch slot
-  const { data: slot, error: slotErr } = await supabaseAdmin
-    .from("booking_slots")
-    .select("*")
-    .eq("id", slot_id)
-    .single();
-  if (slotErr || !slot) return NextResponse.json({ error: "Slot not found." }, { status: 404 });
-  if (slot.is_booked) return NextResponse.json({ error: "This slot is already taken." }, { status: 409 });
-
-  // Create booking
+  // The client picks their time on Anne's Zoom Scheduler after paying, so no slot is reserved here.
+  const today = new Date().toISOString().slice(0, 10);
   const { data: booking, error: bookingErr } = await supabaseAdmin
     .from("bookings")
     .insert({
@@ -41,10 +33,9 @@ export async function POST(req: NextRequest) {
       client_email,
       phone: phone ?? null,
       service: session.title,
-      date: slot.date,
-      time: slot.start_time,
+      date: today,
+      time: ZOOM_TIME_MARKER,
       session_id,
-      slot_id,
       answers: answers ?? null,
       status: "pending",
       is_paid: false,
@@ -53,33 +44,13 @@ export async function POST(req: NextRequest) {
     .single();
   if (bookingErr) return NextResponse.json({ error: bookingErr.message }, { status: 500 });
 
-  // Mark slot as booked
-  await supabaseAdmin.from("booking_slots").update({ is_booked: true }).eq("id", slot_id);
-
   // If paid, return booking id so frontend can redirect to payment
   if (!session.is_free) {
     return NextResponse.json({ bookingId: booking.id, requiresPayment: true });
   }
 
-  // Free booking — auto-create Meet + send emails
-  const formattedDate = new Date(slot.date).toLocaleDateString("en-GB", {
-    weekday: "long", day: "numeric", month: "long", year: "numeric",
-  });
-
-  // Try to auto-create Google Meet; fall back to manually stored link
-  const autoMeetLink = await createMeetEvent({
-    title: session.title,
-    date: slot.date,
-    startTime: slot.start_time,
-    durationMinutes: session.duration_minutes ?? 60,
-    attendeeEmail: client_email,
-    attendeeName: client_name,
-  }).catch(() => null);
-  const meetLink = autoMeetLink ?? session.google_meet_link ?? undefined;
-
-  if (autoMeetLink) {
-    await supabaseAdmin.from("bookings").update({ notes: autoMeetLink }).eq("id", booking.id);
-  }
+  // Free booking: send confirmation with the Zoom Scheduler link
+  const schedulerUrl = zoomSchedulerUrl(session);
 
   await Promise.allSettled([
     resend.emails.send({
@@ -89,9 +60,9 @@ export async function POST(req: NextRequest) {
       react: React.createElement(BookingConfirmationEmail, {
         clientName: client_name,
         service: session.title,
-        date: formattedDate,
-        time: slot.start_time,
-        googleMeetLink: meetLink,
+        date: "",
+        time: "",
+        zoomSchedulerLink: schedulerUrl,
         answers: answers ?? undefined,
         questions: session.questions ?? [],
         isPaid: false,
@@ -106,8 +77,8 @@ export async function POST(req: NextRequest) {
         clientEmail: client_email,
         phone: phone ?? undefined,
         service: session.title,
-        date: formattedDate,
-        time: slot.start_time,
+        date: "Client picks it on your Zoom Scheduler",
+        time: "",
         answers: answers ?? undefined,
         questions: session.questions ?? [],
       }),

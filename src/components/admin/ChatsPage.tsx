@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useAdminTheme } from "@/lib/admin-theme";
+import { isZoomScheduled } from "@/lib/zoom-scheduler";
 
 type Message = { id: string; course_id: string; user_id: string; message: string; is_admin: boolean; created_at: string };
 type Thread = {
@@ -351,7 +352,7 @@ function BookingThread({ booking, dark, sub, divider, heading }: { booking: Book
         <div className={`rounded-xl border p-4 mb-5 ${dark ? "border-white/5 bg-white/[0.03]" : "border-gray-100 bg-gray-50"}`}>
           <p className={`text-xs font-semibold mb-1 ${sub}`}>Booking Details</p>
           <p className={`text-sm font-medium ${heading}`}>{booking.service}</p>
-          <p className={`text-xs mt-0.5 ${sub}`}>{new Date(booking.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at {booking.time}</p>
+          <p className={`text-xs mt-0.5 ${sub}`}>{isZoomScheduled(booking) ? "Time picked on Zoom" : `${new Date(booking.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${booking.time}`}</p>
         </div>
 
         {booking.answers && Object.keys(booking.answers).length > 0 && (

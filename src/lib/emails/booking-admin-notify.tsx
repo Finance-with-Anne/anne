@@ -46,7 +46,7 @@ export function AdminBookingNotifyEmail({ clientName, clientEmail, phone, servic
               {phone && <tr><td style={{ fontSize: 13, color: "#6b7280", paddingBottom: 8 }}>Phone</td><td style={{ fontSize: 13, fontWeight: 600, textAlign: "right" as const }}>{phone}</td></tr>}
               <tr><td style={{ fontSize: 13, color: "#6b7280", paddingBottom: 8 }}>Session</td><td style={{ fontSize: 13, fontWeight: 600, textAlign: "right" as const }}>{service}</td></tr>
               <tr><td style={{ fontSize: 13, color: "#6b7280", paddingBottom: 8 }}>Date</td><td style={{ fontSize: 13, fontWeight: 600, textAlign: "right" as const }}>{date}</td></tr>
-              <tr><td style={{ fontSize: 13, color: "#6b7280" }}>Time</td><td style={{ fontSize: 13, fontWeight: 600, textAlign: "right" as const }}>{time}</td></tr>
+              {time && <tr><td style={{ fontSize: 13, color: "#6b7280" }}>Time</td><td style={{ fontSize: 13, fontWeight: 600, textAlign: "right" as const }}>{time}</td></tr>}
               {notes && (
                 <tr>
                   <td colSpan={2} style={{ paddingTop: 12, fontSize: 13, color: "#6b7280", borderTop: "1px solid #e5e7eb" }}>

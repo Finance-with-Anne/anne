@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAdminTheme } from "@/lib/admin-theme";
+import { bookingWhen } from "@/lib/zoom-scheduler";
 import type { Booking, BookingSession } from "@/types";
 import { paymentState, paymentStateLabel, paymentStateClass } from "@/lib/bookings";
 
@@ -194,7 +195,7 @@ export default function BookingAdminPage({ bookings, sessions }: { bookings: Boo
                     </td>
                     <td className={`px-5 py-4 ${tSub} text-xs`}>{booking.service}</td>
                     <td className={`px-5 py-4 ${tSub} text-xs`}>
-                      {new Date(booking.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · {booking.time}
+                      {bookingWhen(booking)}
                     </td>
                     <td className="px-5 py-4">
                       {(() => {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resend, EMAIL_FROM } from "@/lib/resend";
 import { createMeetEvent } from "@/lib/google-calendar";
+import { isZoomScheduled, zoomSchedulerUrl } from "@/lib/zoom-scheduler";
 import { verifyFlutterwaveTransaction, transactionSucceeded, chargeMatchesExpected } from "@/lib/flutterwave";
 import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rate-limit";
 
@@ -16,8 +17,8 @@ function generatePassword(len = 10) {
 }
 
 export type FulfillResult =
-  | { ok: true; already_paid: true; emailTo?: string }
-  | { ok: true; already_paid: false; emailTo: string }
+  | { ok: true; already_paid: true; emailTo?: string; schedulerUrl?: string }
+  | { ok: true; already_paid: false; emailTo: string; schedulerUrl?: string }
   | { ok: false; status: number; error: string };
 
 /** Shared by the client-driven /verify redirect and the Flutterwave webhook — see webhook route for why both exist. */
@@ -29,7 +30,9 @@ export async function fulfillBooking(bookingId: string, transactionId: string | 
     .single();
 
   if (error || !booking) return { ok: false, status: 404, error: "Booking not found." };
-  if (booking.is_paid) return { ok: true, already_paid: true };
+  const zoom = isZoomScheduled(booking);
+  const schedulerUrl = zoom ? zoomSchedulerUrl(booking.session) : undefined;
+  if (booking.is_paid) return { ok: true, already_paid: true, schedulerUrl };
 
   const flwJson = await verifyFlutterwaveTransaction(transactionId);
 
@@ -76,7 +79,8 @@ export async function fulfillBooking(bookingId: string, transactionId: string | 
     });
   }
 
-  const autoMeetLink = await createMeetEvent({
+  // Zoom-scheduled bookings have no time yet: the client picks it on Zoom after paying
+  const autoMeetLink = zoom ? null : await createMeetEvent({
     title: session.title,
     date: booking.date,
     startTime: booking.time,
@@ -84,18 +88,18 @@ export async function fulfillBooking(bookingId: string, transactionId: string | 
     attendeeEmail: email,
     attendeeName: name,
   }).catch(() => null);
-  const meetLink = autoMeetLink ?? session.google_meet_link ?? undefined;
+  const meetLink = zoom ? undefined : autoMeetLink ?? session.google_meet_link ?? undefined;
 
   if (autoMeetLink) {
     await supabaseAdmin.from("bookings").update({ notes: autoMeetLink }).eq("id", bookingId);
   }
 
   after(async () => {
-    await sendClientEmail({ email, name, session: session.title, formattedDate, time: booking.time, meetLink, isNewUser, tempPassword }).catch(console.error);
-    await sendAdminEmail({ name, email, session: session.title, formattedDate, time: booking.time, meetLink }).catch(console.error);
+    await sendClientEmail({ email, name, session: session.title, formattedDate, time: booking.time, meetLink, schedulerUrl, isNewUser, tempPassword }).catch(console.error);
+    await sendAdminEmail({ name, email, session: session.title, formattedDate, time: booking.time, meetLink, schedulerUrl }).catch(console.error);
   });
 
-  return { ok: true, already_paid: false, emailTo: email };
+  return { ok: true, already_paid: false, emailTo: email, schedulerUrl };
 }
 
 export async function POST(req: NextRequest) {
@@ -111,11 +115,11 @@ export async function POST(req: NextRequest) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
-  return NextResponse.json({ success: true, emailTo: result.emailTo });
+  return NextResponse.json({ success: true, emailTo: result.emailTo, scheduler_url: result.schedulerUrl ?? null });
 }
 
 async function sendClientEmail({
-  email, name, session, formattedDate, time, meetLink, isNewUser, tempPassword,
+  email, name, session, formattedDate, time, meetLink, schedulerUrl, isNewUser, tempPassword,
 }: {
   email: string;
   name: string;
@@ -123,6 +127,7 @@ async function sendClientEmail({
   formattedDate: string;
   time: string;
   meetLink?: string;
+  schedulerUrl?: string;
   isNewUser: boolean;
   tempPassword: string | null;
 }) {
@@ -133,6 +138,20 @@ async function sendClientEmail({
         <p style="font-size:11px;color:#6b7280;margin:8px 0 0;">${meetLink}</p>
        </div>`
     : "";
+
+  const zoomSection = schedulerUrl
+    ? `<div style="margin:24px 0;background:#eff6ff;border-radius:10px;padding:20px;text-align:center;">
+        <p style="color:#1e40af;font-weight:700;margin:0 0 6px;font-size:15px;">Last step: pick your session time</p>
+        <p style="color:#374151;margin:0 0 14px;font-size:13px;line-height:1.5;">Choose a date and time that suits you on Anne&rsquo;s Zoom calendar. Your Zoom meeting link is sent as soon as you pick a slot.</p>
+        <a href="${schedulerUrl}" style="display:inline-block;background:#0822C0;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Pick your time on Zoom &rarr;</a>
+        <p style="font-size:11px;color:#6b7280;margin:10px 0 0;word-break:break-all;">${schedulerUrl}</p>
+       </div>`
+    : "";
+
+  const whenRows = schedulerUrl
+    ? ""
+    : `<tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px;">Date</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px;">${formattedDate}</td></tr>
+        <tr><td style="color:#6b7280;font-size:13px;">Time</td><td style="font-weight:600;text-align:right;font-size:13px;">${time}</td></tr>`;
 
   const accountSection = isNewUser && tempPassword
     ? `<div style="margin:24px 0;background:#f4f6ff;border:1px solid #d0d9ff;border-radius:12px;padding:20px;">
@@ -169,10 +188,10 @@ async function sendClientEmail({
     <div style="padding:32px;">
       <p style="color:#444;font-size:15px;line-height:1.6;margin:0 0 20px;">Hi ${name.split(" ")[0]}, your session has been confirmed and payment received.</p>
       <table width="100%" style="background:#f9fafb;border-radius:10px;padding:18px 20px;border-collapse:collapse;">
-        <tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px;">Session</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px;">${session}</td></tr>
-        <tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px;">Date</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px;">${formattedDate}</td></tr>
-        <tr><td style="color:#6b7280;font-size:13px;">Time</td><td style="font-weight:600;text-align:right;font-size:13px;">${time}</td></tr>
+        <tr><td style="color:#6b7280;font-size:13px;${schedulerUrl ? "" : "padding-bottom:8px;"}">Session</td><td style="font-weight:600;text-align:right;font-size:13px;${schedulerUrl ? "" : "padding-bottom:8px;"}">${session}</td></tr>
+        ${whenRows}
       </table>
+      ${zoomSection}
       ${meetSection}
       ${accountSection}
       <hr style="border:none;border-top:1px solid #f0f0f0;margin:28px 0;">
@@ -192,7 +211,7 @@ async function sendClientEmail({
 }
 
 async function sendAdminEmail({
-  name, email, session, formattedDate, time, meetLink,
+  name, email, session, formattedDate, time, meetLink, schedulerUrl,
 }: {
   name: string;
   email: string;
@@ -200,7 +219,12 @@ async function sendAdminEmail({
   formattedDate: string;
   time: string;
   meetLink?: string;
+  schedulerUrl?: string;
 }) {
+  const whenRows = schedulerUrl
+    ? `<tr><td style="color:#6b7280;font-size:13px">Time</td><td style="font-weight:600;text-align:right;font-size:13px">Client picks it on your Zoom Scheduler</td></tr>`
+    : `<tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px">Date</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px">${formattedDate}</td></tr>
+          <tr><td style="color:#6b7280;font-size:13px${meetLink ? ";padding-bottom:8px" : ""}">Time</td><td style="font-weight:600;text-align:right;font-size:13px${meetLink ? ";padding-bottom:8px" : ""}">${time}</td></tr>`;
   const html = `<html><body style="font-family:Arial,sans-serif;color:#111;background:#fff;margin:0;padding:0">
     <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:40px auto;padding:0 20px">
       <tr><td>
@@ -209,8 +233,7 @@ async function sendAdminEmail({
           <tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px">Client</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px">${name}</td></tr>
           <tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px">Email</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px"><a href="mailto:${email}">${email}</a></td></tr>
           <tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px">Session</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px">${session}</td></tr>
-          <tr><td style="color:#6b7280;font-size:13px;padding-bottom:8px">Date</td><td style="font-weight:600;text-align:right;font-size:13px;padding-bottom:8px">${formattedDate}</td></tr>
-          <tr><td style="color:#6b7280;font-size:13px${meetLink ? ";padding-bottom:8px" : ""}">Time</td><td style="font-weight:600;text-align:right;font-size:13px${meetLink ? ";padding-bottom:8px" : ""}">${time}</td></tr>
+          ${whenRows}
           ${meetLink ? `<tr><td style="color:#6b7280;font-size:13px">Google Meet</td><td style="font-weight:600;text-align:right;font-size:13px"><a href="${meetLink}" style="color:#0822C0">${meetLink}</a></td></tr>` : ""}
         </table>
       </td></tr>

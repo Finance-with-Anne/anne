@@ -29,7 +29,7 @@ export default function PolicyPage() {
           <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-2">3. How We Use Your Information</h2>
           <ul className="mt-2 list-disc pl-5 space-y-1">
             <li>To deliver services you have purchased (courses, sessions, digital products)</li>
-            <li>To send booking confirmations, Google Meet links, and receipts</li>
+            <li>To send booking confirmations, Zoom scheduling links, and receipts</li>
             <li>To send you educational content and updates you have opted into</li>
             <li>To manage your account and course access</li>
             <li>To improve our platform and offerings</li>
@@ -44,7 +44,7 @@ export default function PolicyPage() {
             <li><strong>Supabase</strong>: database and authentication</li>
             <li><strong>Flutterwave</strong>: payment processing</li>
             <li><strong>Resend</strong>: transactional email delivery</li>
-            <li><strong>Google Calendar</strong>: Google Meet link generation for sessions</li>
+            <li><strong>Zoom</strong>: scheduling and hosting of coaching sessions</li>
             <li><strong>Cloudflare R2</strong>: file storage for digital products and course materials</li>
             <li><strong>Vercel</strong>: website hosting</li>
           </ul>

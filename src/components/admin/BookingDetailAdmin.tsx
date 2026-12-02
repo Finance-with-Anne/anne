@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAdminTheme } from "@/lib/admin-theme";
+import { isZoomScheduled } from "@/lib/zoom-scheduler";
 import type { Booking, BookingSession, BookingSlot } from "@/types";
 import { paymentState, paymentStateLabel, paymentStateClass } from "@/lib/bookings";
 
@@ -183,8 +184,8 @@ export default function BookingDetailAdmin({ booking }: { booking: BookingWithRe
           <p className={`text-xs font-semibold uppercase tracking-widest ${sub} mb-4`}>Session</p>
           <div className="space-y-3">
             <Row label="Service" value={booking.service} l={label} v={value} />
-            <Row label="Date" value={fmtDate(booking.date)} l={label} v={value} />
-            <Row label="Time" value={booking.time} l={label} v={value} />
+            <Row label={isZoomScheduled(booking) ? "Booked on" : "Date"} value={fmtDate(booking.date)} l={label} v={value} />
+            <Row label="Time" value={isZoomScheduled(booking) ? "Picked by client on Zoom" : booking.time} l={label} v={value} />
             {booking.session?.duration_minutes && (
               <Row label="Duration" value={`${booking.session.duration_minutes} min`} l={label} v={value} />
             )}

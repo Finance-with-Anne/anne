@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAdminTheme } from "@/lib/admin-theme";
+import { isZoomScheduled } from "@/lib/zoom-scheduler";
 
 const statusColors: Record<string, string> = {
   pending:   "bg-yellow-400/15 text-yellow-400",
@@ -177,7 +178,7 @@ export default function DashboardContent({ stats, recentClients, recentBookings,
                   <tr key={b.id} className={`border-b last:border-0 transition-colors ${tableRow}`}>
                     <td className={`px-5 py-3 font-medium ${tableText}`}>
                       {b.client_name}
-                      <span className={`block text-xs ${tableSub}`}>{new Date(b.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · {b.time}</span>
+                      <span className={`block text-xs ${tableSub}`}>{isZoomScheduled(b) ? "Time picked on Zoom" : `${new Date(b.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ${b.time}`}</span>
                     </td>
                     <td className={`px-5 py-3 ${tableSub}`}>{b.service}</td>
                     <td className="px-5 py-3">

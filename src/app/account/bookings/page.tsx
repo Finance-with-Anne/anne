@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
+import { isZoomScheduled, zoomSchedulerUrl } from "@/lib/zoom-scheduler";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My Bookings | Finance with Anne" };
@@ -20,7 +21,7 @@ export default async function AccountBookingsPage() {
   const { data } = await supabase
     .from("bookings")
     .select(`
-      id, status, date, notes, is_paid, payment_ref, created_at,
+      id, status, date, time, notes, is_paid, payment_ref, created_at,
       session:booking_sessions(title, duration_minutes, google_meet_link, cover_image),
       slot:booking_slots(date, start_time)
     `)
@@ -33,10 +34,12 @@ export default async function AccountBookingsPage() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const upcoming = bookings.filter(
-    (b) =>
-      ["confirmed", "pending"].includes(b.status) &&
-      new Date(b.slot?.date ?? b.date) >= today
+  const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const upcoming = bookings.filter((b) =>
+    isZoomScheduled(b)
+      // Zoom bookings have no date on the site; keep paid ones visible for a month so the client can reach the scheduler
+      ? b.status === "confirmed" && new Date(b.created_at) >= monthAgo
+      : ["confirmed", "pending"].includes(b.status) && new Date(b.slot?.date ?? b.date) >= today
   );
   const past = bookings.filter((b) => !upcoming.includes(b));
 
@@ -44,9 +47,10 @@ export default async function AccountBookingsPage() {
   function BookingCard({ b }: { b: any }) {
     const session = b.session;
     const slot = b.slot;
-    const slotDate: string = slot?.date ?? b.date ?? "";
+    const zoom = isZoomScheduled(b);
+    const slotDate: string = zoom ? "" : slot?.date ?? b.date ?? "";
     const slotTime: string = slot?.start_time ?? "";
-    const meetLink: string = b.notes || session?.google_meet_link || "";
+    const meetLink: string = zoom ? zoomSchedulerUrl(session) : b.notes || session?.google_meet_link || "";
     const statusStr: string = b.status ?? "pending";
     const sc = STATUS_COLOR[statusStr] ?? STATUS_COLOR.pending;
 
@@ -93,6 +97,14 @@ export default async function AccountBookingsPage() {
                 {dateFormatted}{slotTime ? ` · ${slotTime}` : ""}
               </span>
             )}
+            {zoom && (
+              <span className="flex items-center gap-1">
+                <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                Time picked on Zoom
+              </span>
+            )}
             {session?.duration_minutes && (
               <span className="flex items-center gap-1">
                 <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -124,7 +136,7 @@ export default async function AccountBookingsPage() {
               <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.069A1 1 0 0121 8.82v6.36a1 1 0 01-1.447.894L15 14M3 8a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z" />
               </svg>
-              Join
+              {zoom ? "Pick your time" : "Join"}
             </a>
           </div>
         )}

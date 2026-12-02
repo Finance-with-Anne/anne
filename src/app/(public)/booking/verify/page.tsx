@@ -11,6 +11,7 @@ function VerifyContent() {
   const flwStatus = params.get("status");
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("");
+  const [schedulerUrl, setSchedulerUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!bookingId || !transactionId) { setStatus("error"); setMessage("Missing payment reference."); return; }
@@ -23,7 +24,7 @@ function VerifyContent() {
     })
       .then(r => r.json())
       .then(j => {
-        if (j.success) { setStatus("success"); }
+        if (j.success) { setSchedulerUrl(j.scheduler_url ?? null); setStatus("success"); }
         else { setStatus("error"); setMessage(j.error ?? "Verification failed."); }
       })
       .catch(() => { setStatus("error"); setMessage("Network error."); });
@@ -47,9 +48,20 @@ function VerifyContent() {
           </svg>
         </div>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Payment Confirmed!</h1>
-        <p className="text-sm text-gray-500 dark:text-white/40 max-w-xs mx-auto">
-          Check your email. We&apos;ve sent your booking confirmation with the Google Meet link.
-        </p>
+        {schedulerUrl ? (
+          <>
+            <p className="text-sm text-gray-500 dark:text-white/40 max-w-sm mx-auto">
+              Last step: choose a date and time that suits you on Anne&apos;s Zoom calendar. We&apos;ve also emailed you this link.
+            </p>
+            <a href={schedulerUrl} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white hover:opacity-90 transition-opacity">
+              Pick your time on Zoom →
+            </a>
+          </>
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-white/40 max-w-xs mx-auto">
+            Check your email. We&apos;ve sent your booking confirmation.
+          </p>
+        )}
       </div>
     );
   }

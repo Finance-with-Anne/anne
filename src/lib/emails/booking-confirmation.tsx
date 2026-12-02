@@ -6,13 +6,14 @@ interface Props {
   date: string;
   time: string;
   googleMeetLink?: string;
+  zoomSchedulerLink?: string;
   answers?: Record<string, string>;
   questions?: { id: string; question: string }[];
   isPaid?: boolean;
   notes?: string;
 }
 
-export function BookingConfirmationEmail({ clientName, service, date, time, googleMeetLink, answers, questions, isPaid, notes }: Props) {
+export function BookingConfirmationEmail({ clientName, service, date, time, googleMeetLink, zoomSchedulerLink, answers, questions, isPaid, notes }: Props) {
   const hasAnswers = answers && questions && questions.length > 0;
   return (
     <html>
@@ -33,14 +34,18 @@ export function BookingConfirmationEmail({ clientName, service, date, time, goog
                 <td style={{ fontSize: 13, color: "#6b7280", paddingBottom: 8 }}>Session</td>
                 <td style={{ fontSize: 13, fontWeight: 600, color: "#111", paddingBottom: 8, textAlign: "right" as const }}>{service}</td>
               </tr>
-              <tr>
-                <td style={{ fontSize: 13, color: "#6b7280", paddingBottom: 8 }}>Date</td>
-                <td style={{ fontSize: 13, fontWeight: 600, color: "#111", paddingBottom: 8, textAlign: "right" as const }}>{date}</td>
-              </tr>
-              <tr>
-                <td style={{ fontSize: 13, color: "#6b7280" }}>Time</td>
-                <td style={{ fontSize: 13, fontWeight: 600, color: "#111", textAlign: "right" as const }}>{time}</td>
-              </tr>
+              {date && (
+                <tr>
+                  <td style={{ fontSize: 13, color: "#6b7280", paddingBottom: 8 }}>Date</td>
+                  <td style={{ fontSize: 13, fontWeight: 600, color: "#111", paddingBottom: 8, textAlign: "right" as const }}>{date}</td>
+                </tr>
+              )}
+              {time && (
+                <tr>
+                  <td style={{ fontSize: 13, color: "#6b7280" }}>Time</td>
+                  <td style={{ fontSize: 13, fontWeight: 600, color: "#111", textAlign: "right" as const }}>{time}</td>
+                </tr>
+              )}
               {notes && (
                 <tr>
                   <td colSpan={2} style={{ paddingTop: 12, fontSize: 13, color: "#6b7280", borderTop: "1px solid #e5e7eb" }}>
@@ -62,6 +67,17 @@ export function BookingConfirmationEmail({ clientName, service, date, time, goog
                   ))}
                 </table>
               </>
+            )}
+
+            {zoomSchedulerLink && (
+              <div style={{ marginTop: 24, background: "#eff6ff", borderRadius: 8, padding: 20, textAlign: "center" as const }}>
+                <p style={{ fontSize: 14, color: "#1e40af", fontWeight: 700, margin: "0 0 6px" }}>Last step: pick your session time</p>
+                <p style={{ fontSize: 13, color: "#374151", margin: "0 0 14px", lineHeight: 1.5 }}>Choose a date and time that suits you on Anne&apos;s Zoom calendar. Your Zoom meeting link is sent as soon as you pick a slot.</p>
+                <a href={zoomSchedulerLink} style={{ display: "inline-block", background: "#0822C0", color: "#fff", fontSize: 13, fontWeight: 600, padding: "10px 24px", borderRadius: 6, textDecoration: "none" }}>
+                  Pick your time on Zoom →
+                </a>
+                <p style={{ fontSize: 11, color: "#6b7280", marginTop: 8, wordBreak: "break-all" as const }}>{zoomSchedulerLink}</p>
+              </div>
             )}
 
             {googleMeetLink && (

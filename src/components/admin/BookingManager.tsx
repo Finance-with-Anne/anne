@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAdminTheme } from "@/lib/admin-theme";
+import { bookingWhen, isZoomScheduled } from "@/lib/zoom-scheduler";
 import type { Booking } from "@/types";
 
 const STATUSES = ["pending", "confirmed", "completed", "cancelled"] as const;
@@ -117,7 +118,7 @@ export default function BookingManager({ bookings }: { bookings: Booking[] }) {
                   </td>
                   <td className={`px-5 py-4 ${tSub}`}>{booking.service}</td>
                   <td className={`px-5 py-4 ${tSub} text-xs`}>
-                    {new Date(booking.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · {booking.time}
+                    {bookingWhen(booking)}
                   </td>
                   <td className="px-5 py-4">
                     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize ${dark ? statusStyle[booking.status].dark : statusStyle[booking.status].light}`}>
@@ -150,7 +151,7 @@ export default function BookingManager({ bookings }: { bookings: Booking[] }) {
               {[
                 { label: "Service", value: selected.service },
                 { label: "Date", value: new Date(selected.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) },
-                { label: "Time", value: selected.time },
+                { label: "Time", value: isZoomScheduled(selected) ? "Picked by client on Zoom" : selected.time },
                 { label: "Notes", value: selected.notes ?? "—" },
               ].map(r => (
                 <div key={r.label} className="flex justify-between text-sm">

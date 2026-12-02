@@ -3,62 +3,10 @@
 import { useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useAdminTheme } from "@/lib/admin-theme";
-import type { BookingSession, BookingQuestion, BookingSlot } from "@/types";
+import type { BookingSession, BookingQuestion } from "@/types";
+import { DEFAULT_ZOOM_SCHEDULER_URL } from "@/lib/zoom-scheduler";
 
 type QuestionDraft = { id?: string; question: string; type: "text" | "textarea" | "select"; options: string; required: boolean };
-type DayAvail = { enabled: boolean; start: string; end: string };
-type Availability = { [day: number]: DayAvail }; // 0=Sun … 6=Sat
-
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const DEFAULT_AVAIL: Availability = {
-  0: { enabled: false, start: "09:00", end: "17:00" },
-  1: { enabled: true,  start: "09:00", end: "17:00" },
-  2: { enabled: true,  start: "09:00", end: "17:00" },
-  3: { enabled: true,  start: "09:00", end: "17:00" },
-  4: { enabled: true,  start: "09:00", end: "17:00" },
-  5: { enabled: true,  start: "09:00", end: "17:00" },
-  6: { enabled: false, start: "09:00", end: "17:00" },
-};
-
-function parseAvailability(raw: unknown): Availability {
-  if (!raw || typeof raw !== "object") return DEFAULT_AVAIL;
-  const r = raw as Record<string, DayAvail>;
-  return Object.fromEntries(
-    [0,1,2,3,4,5,6].map(d => [d, r[d] ?? DEFAULT_AVAIL[d]])
-  );
-}
-
-function generateSlots(avail: Availability, durationMin: number, weeksAhead: number): { date: string; start_time: string }[] {
-  const slots: { date: string; start_time: string }[] = [];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  for (let w = 0; w < weeksAhead; w++) {
-    for (let d = 0; d < 7; d++) {
-      const day = avail[d];
-      if (!day.enabled) continue;
-
-      const date = new Date(today);
-      date.setDate(today.getDate() + w * 7 + ((d - today.getDay() + 7) % 7) + (w === 0 && d <= today.getDay() ? 7 : 0));
-      if (date <= today) continue;
-
-      const dateStr = date.toISOString().split("T")[0];
-      const [sh, sm] = day.start.split(":").map(Number);
-      const [eh, em] = day.end.split(":").map(Number);
-      let cur = sh * 60 + sm;
-      const end = eh * 60 + em;
-
-      while (cur + durationMin <= end) {
-        const hh = String(Math.floor(cur / 60)).padStart(2, "0");
-        const mm = String(cur % 60).padStart(2, "0");
-        slots.push({ date: dateStr, start_time: `${hh}:${mm}` });
-        cur += durationMin;
-      }
-    }
-  }
-  return slots;
-}
 
 export default function BookingSessionForm({ session }: { session?: BookingSession }) {
   const { dark } = useAdminTheme();
@@ -76,14 +24,6 @@ export default function BookingSessionForm({ session }: { session?: BookingSessi
   const [coverImage, setCoverImage] = useState(session?.cover_image ?? "");
   const [whatYouGet, setWhatYouGet] = useState(session?.what_you_get ?? "");
   const [isActive, setIsActive] = useState(session?.is_active ?? true);
-  const [availability, setAvailability] = useState<Availability>(
-    parseAvailability((session as BookingSession & { availability?: unknown })?.availability)
-  );
-  const weeksAhead = 52; // always generate 1 year ahead
-
-  // Existing booked slots (edit mode — read-only display)
-  const bookedSlots = (session?.slots ?? []).filter((s: BookingSlot) => s.is_booked);
-
   const [questions, setQuestions] = useState<QuestionDraft[]>(
     (session?.questions ?? []).map((q: BookingQuestion) => ({
       id: q.id, question: q.question, type: q.type,
@@ -103,10 +43,6 @@ export default function BookingSessionForm({ session }: { session?: BookingSessi
   const label = dark ? "text-white/60" : "text-gray-600";
   const inputCls = `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none transition-colors ${dark ? "bg-white/5 border-white/8 text-white placeholder-white/20 focus:border-white/20" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400 focus:border-gray-300"}`;
   const sectionTitle = `text-xs font-semibold uppercase tracking-wide mb-3 ${sub}`;
-
-  function setDay(d: number, patch: Partial<DayAvail>) {
-    setAvailability(a => ({ ...a, [d]: { ...a[d], ...patch } }));
-  }
 
   const uploadImage = useCallback(async (file: File) => {
     if (!file.type.startsWith("image/")) return;
@@ -157,16 +93,11 @@ export default function BookingSessionForm({ session }: { session?: BookingSessi
     setQuestions(qs => qs.filter((_, idx) => idx !== i));
   }
 
-  // Preview how many slots will be generated
-  const previewCount = generateSlots(availability, Number(duration) || 60, weeksAhead).length;
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) { setError("Title is required."); return; }
     setSaving(true);
     setError("");
-
-    const newSlots = generateSlots(availability, Number(duration) || 60, weeksAhead);
 
     const payload = {
       title: title.trim(),
@@ -180,40 +111,21 @@ export default function BookingSessionForm({ session }: { session?: BookingSessi
       cover_image: coverImage.trim() || null,
       what_you_get: whatYouGet.trim() || null,
       is_active: isActive,
-      availability,
       questions: questions.map((q, i) => ({
         ...(q.id ? { id: q.id } : {}),
         question: q.question, type: q.type,
         options: q.type === "select" ? q.options.split(",").map(o => o.trim()).filter(Boolean) : null,
         required: q.required, sort_order: i,
       })),
-      slots: newSlots,
     };
 
     const url = isEdit ? `/api/booking-sessions/${session!.id}` : "/api/booking-sessions";
     const method = isEdit ? "PATCH" : "POST";
 
-    // For edit: first delete all unbooked slots, then re-add from availability
-    if (isEdit) {
-      await fetch(`/api/booking-slots/clear`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: session!.id }),
-      });
-    }
-
     const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const json = await res.json();
 
     if (!res.ok) { setError(json.error ?? "Something went wrong."); setSaving(false); return; }
-
-    if (isEdit && newSlots.length) {
-      await fetch("/api/booking-slots", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newSlots.map(s => ({ ...s, session_id: session!.id }))),
-      });
-    }
 
     router.push("/admin/booking");
     router.refresh();
@@ -286,8 +198,8 @@ export default function BookingSessionForm({ session }: { session?: BookingSessi
           <textarea value={whatYouGet} onChange={e => setWhatYouGet(e.target.value)} placeholder="• Personalised financial plan&#10;• 1-hour deep-dive session&#10;• Follow-up resources" rows={4} className={inputCls} />
         </div>
         <div>
-          <label className={`block text-xs font-medium mb-1.5 ${label}`}>Google Meet Link <span className={`text-[10px] ${sub}`}>(fallback if Calendar not connected)</span></label>
-          <input value={meetLink} onChange={e => setMeetLink(e.target.value)} placeholder="https://meet.google.com/..." className={inputCls} />
+          <label className={`block text-xs font-medium mb-1.5 ${label}`}>Zoom Scheduler Link <span className={`text-[10px] ${sub}`}>(leave empty to use your main scheduler link)</span></label>
+          <input value={meetLink} onChange={e => setMeetLink(e.target.value)} placeholder={DEFAULT_ZOOM_SCHEDULER_URL} className={inputCls} />
         </div>
         <div className="flex items-center gap-3">
           <button type="button" onClick={() => setIsActive(a => !a)} className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${isActive ? "bg-brand" : dark ? "bg-white/10" : "bg-gray-200"}`}>
@@ -358,57 +270,14 @@ export default function BookingSessionForm({ session }: { session?: BookingSessi
       </div>
 
       {/* Availability */}
-      <div className={`rounded-xl border ${card} p-5 space-y-4`}>
-        <div className="flex items-center justify-between">
-          <p className={sectionTitle}>Availability</p>
-          <span className={`text-xs ${sub}`}>{previewCount} slots · 1 year ahead</span>
-        </div>
-
-        <div className="space-y-2">
-          {[1,2,3,4,5,6,0].map(d => {
-            const day = availability[d];
-            return (
-              <div key={d} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors ${day.enabled ? dark ? "bg-white/5" : "bg-gray-50" : ""}`}>
-                {/* Toggle */}
-                <button type="button" onClick={() => setDay(d, { enabled: !day.enabled })}
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${day.enabled ? "bg-brand" : dark ? "bg-white/10" : "bg-gray-200"}`}>
-                  <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${day.enabled ? "translate-x-4" : "translate-x-0.5"}`} />
-                </button>
-
-                {/* Day name */}
-                <span className={`w-8 text-xs font-semibold ${day.enabled ? heading : sub}`}>{DAY_NAMES[d]}</span>
-
-                {/* Times */}
-                {day.enabled ? (
-                  <div className="flex items-center gap-2 flex-1">
-                    <input type="time" value={day.start} onChange={e => setDay(d, { start: e.target.value })}
-                      className={`rounded-lg border px-2 py-1.5 text-xs focus:outline-none w-24 ${dark ? "bg-white/5 border-white/8 text-white focus:border-white/20" : "bg-white border-gray-200 text-gray-900 focus:border-gray-300"}`} />
-                    <span className={`text-xs ${sub}`}>to</span>
-                    <input type="time" value={day.end} onChange={e => setDay(d, { end: e.target.value })}
-                      className={`rounded-lg border px-2 py-1.5 text-xs focus:outline-none w-24 ${dark ? "bg-white/5 border-white/8 text-white focus:border-white/20" : "bg-white border-gray-200 text-gray-900 focus:border-gray-300"}`} />
-                    <span className={`text-[10px] ${sub} ml-1`}>
-                      {(() => {
-                        const [sh, sm] = day.start.split(":").map(Number);
-                        const [eh, em] = day.end.split(":").map(Number);
-                        const count = Math.floor(((eh * 60 + em) - (sh * 60 + sm)) / (Number(duration) || 60));
-                        return count > 0 ? `${count} slot${count !== 1 ? "s" : ""}` : "";
-                      })()}
-                    </span>
-                  </div>
-                ) : (
-                  <span className={`text-xs ${sub}`}>Unavailable</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-
-        {isEdit && bookedSlots.length > 0 && (
-          <p className={`text-xs ${sub}`}>
-            {bookedSlots.length} already-booked slot{bookedSlots.length !== 1 ? "s" : ""} will be preserved.
-          </p>
-        )}
+      <div className={`rounded-xl border ${card} p-5 space-y-2`}>
+        <p className={sectionTitle}>Availability</p>
+        <p className={`text-sm ${label}`}>
+          Clients pay here, then pick a date and time on your Zoom Scheduler. Set your available days and times, including different hours on different dates, directly in Zoom.
+        </p>
+        <a href="https://zoom.us/scheduler" target="_blank" rel="noopener noreferrer" className="inline-flex text-sm font-semibold text-brand hover:underline">
+          Manage availability in Zoom →
+        </a>
       </div>
 
       {/* Save */}
