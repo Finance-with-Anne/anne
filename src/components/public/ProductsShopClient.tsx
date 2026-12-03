@@ -257,8 +257,8 @@ export default function ProductsShopClient({ products, categories, currency, boo
                               addItem({
                                 id: product.id,
                                 name: product.name,
-                                price: rawPrice(product, currency),
-                                currency,
+                                price: sale?.onSale && sale.amount != null ? sale.amount : rawPrice(product, currency),
+                                currency: sale?.onSale ? sale.currency : currency,
                                 image_url: product.image_url,
                               });
                             }}
