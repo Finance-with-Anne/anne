@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
 
   const { data: course } = await supabaseAdmin
     .from("courses")
-    .select(COURSE_PRICING_COLUMNS)
+    .select(`title, ${COURSE_PRICING_COLUMNS}`)
     .eq("id", course_id)
     .single();
 
@@ -61,7 +61,22 @@ export async function POST(req: NextRequest) {
     .eq("course_id", course_id)
     .maybeSingle();
 
-  if (existing) return NextResponse.json({ success: true });
+  const sale = {
+    userId: user.id,
+    email: user.email ?? "",
+    name: (user.user_metadata?.full_name as string | undefined) ?? null,
+    courseId: course_id as string,
+    title: (course as { title?: string }).title ?? "Course",
+    amount: paidAmount,
+    currency: cur,
+    txRef: json.data.tx_ref as string,
+    transactionId: String(transaction_id),
+  };
+
+  if (existing) {
+    await recordCourseOrder(sale);
+    return NextResponse.json({ success: true });
+  }
 
   const { error: enrollErr } = await supabaseAdmin
     .from("course_enrollments")
@@ -75,5 +90,48 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Enrollment failed." }, { status: 500 });
   }
 
+  await recordCourseOrder(sale);
   return NextResponse.json({ success: true });
+}
+
+/**
+ * Course checkouts pay Flutterwave directly, so write a paid `orders` row for the sale.
+ * That is what Admin Orders, Reports and the dashboard count. One row per Flutterwave tx_ref.
+ */
+async function recordCourseOrder(sale: {
+  userId: string; email: string; name: string | null; courseId: string; title: string;
+  amount: number; currency: string; txRef: string; transactionId: string;
+}) {
+  const { data: already } = await supabaseAdmin.from("orders").select("id").eq("tx_ref", sale.txRef).maybeSingle();
+  if (already) return;
+
+  const { data: product } = await supabaseAdmin
+    .from("products")
+    .select("id")
+    .eq("source_type", "course")
+    .eq("source_id", sale.courseId)
+    .limit(1)
+    .maybeSingle();
+
+  const { error } = await supabaseAdmin.from("orders").insert({
+    user_id: sale.userId,
+    email: sale.email,
+    name: sale.name,
+    items: [{
+      id: product?.id ?? sale.courseId,
+      name: sale.title,
+      price: sale.amount,
+      qty: 1,
+      currency: sale.currency,
+      type: "course",
+      course_id: sale.courseId,
+    }],
+    total: sale.amount,
+    currency: sale.currency,
+    tx_ref: sale.txRef,
+    transaction_id: sale.transactionId,
+    status: "paid",
+  });
+  // The student is already enrolled; a failed bookkeeping row must not fail their checkout.
+  if (error) console.error("Course order record error:", error);
 }

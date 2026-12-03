@@ -52,9 +52,11 @@ export default async function AccountFilesPage() {
     for (const item of items) {
       const { data: product } = await supabaseAdmin
         .from("products")
-        .select("download_url")
+        .select("download_url, source_type")
         .eq("id", item.id)
         .maybeSingle();
+      // Courses live under My Courses, not Files
+      if ((item as { type?: string }).type === "course" || product?.source_type === "course") continue;
       purchases.push({
         id: `${order.id}-${item.id}`,
         name: item.name,

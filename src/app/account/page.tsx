@@ -51,11 +51,14 @@ export default async function AccountDashboardPage() {
   const purchasedItems = paidOrders.flatMap(o => (o.items ?? []) as { id: string; name: string }[]);
   const purchasedIds = [...new Set(purchasedItems.map(i => i.id))];
   const { data: purchasedProducts } = purchasedIds.length
-    ? await supabaseAdmin.from("products").select("id, download_url").in("id", purchasedIds)
-    : { data: [] as { id: string; download_url: string | null }[] };
+    ? await supabaseAdmin.from("products").select("id, download_url, source_type").in("id", purchasedIds)
+    : { data: [] as { id: string; download_url: string | null; source_type: string | null }[] };
   const downloadUrlById = new Map((purchasedProducts ?? []).map(p => [p.id, p.download_url]));
-  const purchasesReadyCount = purchasedItems.filter(i => downloadUrlById.get(i.id)).length;
-  const purchasesPendingCount = purchasedItems.length - purchasesReadyCount;
+  // Courses live under My Courses, not Files & Materials
+  const courseProductIds = new Set((purchasedProducts ?? []).filter(p => p.source_type === "course").map(p => p.id));
+  const fileItems = purchasedItems.filter(i => (i as { type?: string }).type !== "course" && !courseProductIds.has(i.id));
+  const purchasesReadyCount = fileItems.filter(i => downloadUrlById.get(i.id)).length;
+  const purchasesPendingCount = fileItems.length - purchasesReadyCount;
 
   // PDF lessons from enrolled courses' curriculum
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
