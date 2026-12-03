@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { coursePriceInfo, formatMoney, type CoursePricing } from "@/lib/course-pricing";
 import Link from "next/link";
 import type { Product, ProductCategory } from "@/types";
 import { useCart } from "@/contexts/CartContext";
@@ -8,6 +9,8 @@ import { useCart } from "@/contexts/CartContext";
 type Currency = "NGN" | "USD" | "GBP";
 
 interface Props {
+  /** sale fields of courses, keyed by course id, so course products show their running sale price */
+  courseSales?: Record<string, CoursePricing>;
   products: Product[];
   categories: ProductCategory[];
   currency: Currency;
@@ -29,7 +32,7 @@ function rawPrice(product: Product, currency: Currency): number {
   return product.price_ngn ?? product.price_usd ?? product.price_gbp ?? product.price ?? 0;
 }
 
-export default function ProductsShopClient({ products, categories, currency, bookingSlugMap = {} }: Props) {
+export default function ProductsShopClient({ products, categories, currency, bookingSlugMap = {}, courseSales = {} }: Props) {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const { addItem } = useCart();
@@ -169,7 +172,9 @@ export default function ProductsShopClient({ products, categories, currency, boo
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {filtered.map(product => {
-                  const priceStr = formatPrice(product, currency);
+                  const courseSale = product.source_type === "course" && product.source_id ? courseSales[product.source_id] : undefined;
+                  const sale = courseSale ? coursePriceInfo(courseSale, currency) : null;
+                  const priceStr = sale ? formatMoney(sale.amount, sale.currency) : formatPrice(product, currency);
                   const cat = product.category;
                   const isCourse = product.source_type === "course" && product.source_id;
                   const isTemplate = product.source_type === "template";
@@ -217,7 +222,10 @@ export default function ProductsShopClient({ products, categories, currency, boo
                       {/* Bottom info */}
                       <div className="absolute bottom-0 left-0 right-0 p-3 sm:p-4 transition-transform duration-300 sm:group-hover:-translate-y-12">
                         <p className="text-white font-bold text-sm sm:text-base leading-tight line-clamp-2">{product.name}</p>
-                        <p className="text-white/70 text-xs mt-1 font-semibold">{priceStr}</p>
+                        <p className="text-white/70 text-xs mt-1 font-semibold">
+                          {priceStr}
+                          {sale?.onSale && <span className="ml-1.5 text-white/40 line-through font-normal">{formatMoney(sale.original, sale.currency)}</span>}
+                        </p>
                       </div>
 
                       {/* CTA — always visible on mobile, hover-reveal on desktop */}

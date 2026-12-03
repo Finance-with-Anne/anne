@@ -53,7 +53,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ i
       .single(),
     supabaseAdmin
       .from("courses")
-      .select("id, title, thumbnail_url, price, price_ngn, price_usd, price_gbp, level, category:course_categories(id, name, color)")
+      .select("id, title, thumbnail_url, is_free, price, price_ngn, price_usd, price_gbp, sale_price_ngn, sale_price_usd, sale_price_gbp, sale_starts_at, sale_ends_at, level, category:course_categories(id, name, color)")
       .eq("published", true)
       .neq("id", id)
       .order("created_at", { ascending: false })

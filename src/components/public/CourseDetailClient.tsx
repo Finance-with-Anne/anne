@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { coursePriceInfo, formatMoney, type CoursePricing } from "@/lib/course-pricing";
 
 type Currency = "NGN" | "USD" | "GBP";
 
@@ -23,7 +24,7 @@ interface Section {
 
 interface Tag { id: string; name: string; slug: string }
 
-interface Course {
+interface Course extends CoursePricing {
   id: string;
   title: string;
   description: string;
@@ -58,12 +59,9 @@ const LEVEL_COLORS: Record<string, string> = {
   advanced: "#EF4444",
 };
 
-function formatPrice(course: Pick<Course, "price" | "price_ngn" | "price_usd" | "price_gbp">, currency: Currency): string {
-  if (currency === "GBP" && course.price_gbp != null) return `£${course.price_gbp.toLocaleString()}`;
-  if (currency === "USD" && course.price_usd != null) return `$${course.price_usd.toLocaleString()}`;
-  if (course.price_ngn != null) return `₦${course.price_ngn.toLocaleString()}`;
-  if (course.price != null && course.price > 0) return `£${course.price.toLocaleString()}`;
-  return "Free";
+function formatPrice(course: CoursePricing, currency: Currency): string {
+  const info = coursePriceInfo(course, currency);
+  return formatMoney(info.amount, info.currency);
 }
 
 function fmtDuration(minutes: number): string {
@@ -112,8 +110,14 @@ export default function CourseDetailClient({ course, related, currency, totalLes
     new Set(course.sections.slice(0, 1).map(s => s.id))
   );
 
-  const priceStr = formatPrice(course, currency);
+  const priceInfo = coursePriceInfo(course, currency);
+  const priceStr = formatMoney(priceInfo.amount, priceInfo.currency);
   const isFree = priceStr === "Free";
+  const saleEnds = priceInfo.saleEndsAt
+    ? new Date(priceInfo.saleEndsAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })
+    : null;
+  // Hero shows only the opening paragraph; the full write-up lives in the Description tab
+  const intro = (course.description ?? "").split(/\n\s*\n/)[0]?.trim() ?? "";
 
   async function handleEnroll() {
     if (!isLoggedIn) {
@@ -202,9 +206,11 @@ export default function CourseDetailClient({ course, related, currency, totalLes
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white leading-tight tracking-tight mb-3">
                 {course.title}
               </h1>
-              <p className="text-white/60 text-sm leading-relaxed max-w-xl mb-5">
-                {course.description}
-              </p>
+              {intro && (
+                <p className="text-white/60 text-sm leading-relaxed max-w-xl mb-5 whitespace-pre-line line-clamp-4">
+                  {intro}
+                </p>
+              )}
 
               {/* Badges */}
               <div className="flex flex-wrap items-center gap-2">
@@ -288,7 +294,7 @@ export default function CourseDetailClient({ course, related, currency, totalLes
                 {/* Course description */}
                 <div className="bg-white dark:bg-[#0d1220] rounded-2xl p-6 border border-gray-100 dark:border-white/5">
                   <h2 className="text-base font-bold text-gray-900 dark:text-white mb-3">Course Description</h2>
-                  <p className="text-sm text-gray-600 dark:text-white/50 leading-relaxed">{course.description}</p>
+                  <p className="text-sm text-gray-600 dark:text-white/50 leading-relaxed whitespace-pre-line">{course.description}</p>
                 </div>
 
                 {/* What you'll learn */}
@@ -402,7 +408,18 @@ export default function CourseDetailClient({ course, related, currency, totalLes
               <p className="text-xs font-semibold text-gray-400 dark:text-white/30 uppercase tracking-widest mb-1">
                 Course Price
               </p>
-              <p className="text-4xl font-black text-gray-900 dark:text-white mb-6">{priceStr}</p>
+              {priceInfo.onSale ? (
+                <div className="mb-6">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <p className="text-4xl font-black text-gray-900 dark:text-white">{priceStr}</p>
+                    <p className="text-lg font-semibold text-gray-400 dark:text-white/30 line-through">{formatMoney(priceInfo.original, priceInfo.currency)}</p>
+                    <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-bold text-white">{priceInfo.percentOff}% off</span>
+                  </div>
+                  {saleEnds && <p className="mt-2 text-sm font-medium text-red-600 dark:text-red-400">Offer ends {saleEnds}</p>}
+                </div>
+              ) : (
+                <p className="text-4xl font-black text-gray-900 dark:text-white mb-6">{priceStr}</p>
+              )}
 
               <p className="text-xs font-bold text-gray-400 dark:text-white/30 uppercase tracking-widest mb-3">
                 Course Format

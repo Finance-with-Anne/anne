@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { COURSE_PRICING_COLUMNS, type CoursePricing } from "@/lib/course-pricing";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import ProductsShopClient from "@/components/public/ProductsShopClient";
 import type { Product, ProductCategory } from "@/types";
@@ -44,8 +45,18 @@ export default async function ProductsServicesPage() {
   const bookingSlugMap: Record<string, string> = {};
   for (const s of bookingSessions ?? []) bookingSlugMap[s.id] = s.slug;
 
+  // Running sale prices for course products
+  const courseIds = (products ?? [])
+    .filter((p: Record<string, unknown>) => p.source_type === "course" && p.source_id)
+    .map((p: Record<string, unknown>) => p.source_id as string);
+  const { data: courseRows } = courseIds.length
+    ? await supabaseAdmin.from("courses").select(`id, is_free, ${COURSE_PRICING_COLUMNS}`).in("id", courseIds)
+    : { data: [] };
+  const courseSales = Object.fromEntries((courseRows ?? []).map((c: { id: string } & CoursePricing) => [c.id, c]));
+
   return (
     <ProductsShopClient
+      courseSales={courseSales}
       products={(products ?? []) as Product[]}
       categories={filteredCategories as ProductCategory[]}
       currency={currency}

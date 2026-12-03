@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { verifyFlutterwaveTransaction, transactionSucceeded } from "@/lib/flutterwave";
 import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rate-limit";
+import { COURSE_PRICING_COLUMNS, acceptableCoursePrices, type PricingCurrency } from "@/lib/course-pricing";
 
 const FLW_SECRET = process.env.FLW_SECRET_KEY ?? "";
 
@@ -34,22 +35,21 @@ export async function POST(req: NextRequest) {
 
   const { data: course } = await supabaseAdmin
     .from("courses")
-    .select("price, price_ngn, price_usd, price_gbp")
+    .select(COURSE_PRICING_COLUMNS)
     .eq("id", course_id)
     .single();
 
   if (!course) return NextResponse.json({ error: "Course not found." }, { status: 404 });
 
   const cur = String(json.data.currency ?? "").toUpperCase();
-  const priceMap: Record<string, number | null> = {
-    NGN: course.price_ngn,
-    USD: course.price_usd,
-    GBP: course.price_gbp ?? course.price,
-  };
-  const expectedPrice = priceMap[cur] ?? course.price;
+  if (cur !== "NGN" && cur !== "USD" && cur !== "GBP") {
+    return NextResponse.json({ error: "Unsupported payment currency." }, { status: 400 });
+  }
+  // Regular price, or the sale price if one is set (the buyer may have started paying just before a sale ended)
+  const allowedPrices = acceptableCoursePrices(course, cur as PricingCurrency);
   const paidAmount = json.data.amount;
 
-  if (!expectedPrice || typeof paidAmount !== "number" || Math.abs(paidAmount - expectedPrice) > 1) {
+  if (!allowedPrices.length || typeof paidAmount !== "number" || !allowedPrices.some(p => Math.abs(paidAmount - p) <= 1)) {
     return NextResponse.json({ error: "Payment amount does not match this course's price." }, { status: 400 });
   }
 

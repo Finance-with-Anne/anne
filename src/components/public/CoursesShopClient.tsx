@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { coursePriceInfo, formatMoney, type CoursePricing } from "@/lib/course-pricing";
 import Link from "next/link";
 import type { Course, CourseCategory } from "@/types";
 
@@ -13,11 +14,8 @@ interface Props {
 }
 
 function formatPrice(course: Course, currency: Currency): string {
-  if (currency === "GBP" && course.price_gbp != null) return `£${course.price_gbp.toLocaleString()}`;
-  if (currency === "USD" && course.price_usd != null) return `$${course.price_usd.toLocaleString()}`;
-  if (course.price_ngn != null) return `₦${course.price_ngn.toLocaleString()}`;
-  if (course.price != null && course.price > 0) return `£${course.price.toLocaleString()}`;
-  return "Free";
+  const info = coursePriceInfo(course as CoursePricing, currency);
+  return formatMoney(info.amount, info.currency);
 }
 
 const LEVEL_COLORS: Record<string, string> = {
@@ -154,6 +152,7 @@ export default function CoursesShopClient({ courses, categories, currency }: Pro
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {filtered.map(course => {
                   const priceStr = formatPrice(course, currency);
+                  const sale = coursePriceInfo(course as CoursePricing, currency);
                   const lessonCount = (course as any).lesson_count ?? course.lessons?.length ?? 0;
                   const levelColor = LEVEL_COLORS[course.level] ?? "#6B7280";
                   const cat = course.category;
@@ -202,7 +201,10 @@ export default function CoursesShopClient({ courses, categories, currency }: Pro
                       <div className="absolute bottom-0 left-0 right-0 p-4 transition-transform duration-300 group-hover:-translate-y-12">
                         <p className="text-white font-bold text-base leading-tight line-clamp-2">{course.title}</p>
                         <div className="flex items-center gap-3 mt-1">
-                          <span className="text-white/70 text-xs font-semibold">{priceStr}</span>
+                          <span className="text-white/70 text-xs font-semibold">
+                            {priceStr}
+                            {sale.onSale && <span className="ml-1.5 text-white/40 line-through font-normal">{formatMoney(sale.original, sale.currency)}</span>}
+                          </span>
                           {lessonCount > 0 && (
                             <span className="text-white/40 text-xs">{lessonCount} lesson{lessonCount !== 1 ? "s" : ""}</span>
                           )}
