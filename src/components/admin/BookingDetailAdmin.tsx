@@ -237,7 +237,7 @@ export default function BookingDetailAdmin({ booking }: { booking: BookingWithRe
       </div>
 
       {/* Q&A */}
-      {questions.length > 0 && (
+      {questions.length > 0 && Object.keys(answers).length > 0 && (
         <div className={`rounded-2xl border ${card} p-5`}>
           <p className={`text-xs font-semibold uppercase tracking-widest ${sub} mb-4`}>Client Responses</p>
           <div className={`divide-y ${divider} space-y-0`}>

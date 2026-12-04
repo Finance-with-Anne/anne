@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import type { BookingSession, BookingQuestion } from "@/types";
+import type { BookingSession } from "@/types";
 import { zoomSchedulerUrl } from "@/lib/zoom-scheduler";
 
-type Step = "form" | "pay" | "done";
+type Step = "pay" | "done";
 
 function formatPrice(session: BookingSession, currency: string): string | null {
   if (currency === "GBP" && session.price_gbp) return `£${session.price_gbp.toLocaleString()}`;
@@ -28,50 +28,38 @@ export default function BookingFlow({
   initialEmail?: string;
   backHref?: string;
 }) {
-  const questions = (session.questions ?? []) as BookingQuestion[];
-
-  const [step, setStep] = useState<Step>("form");
+  const [step, setStep] = useState<Step>("pay");
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
-  const [phone, setPhone] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [currency, setCurrency] = useState(defaultCurrency);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [bookingId, setBookingId] = useState<string | null>(null);
 
   const price = formatPrice(session, currency);
   const whatYouGetLines = session.what_you_get?.split("\n").filter(Boolean) ?? [];
 
   const inputCls = "w-full rounded-xl border border-gray-200 dark:border-white/8 bg-white dark:bg-white/3 px-4 py-3 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-white/25 focus:outline-none focus:border-gray-300 dark:focus:border-white/20 transition-colors";
 
-  async function handleSubmit(e: React.FormEvent) {
+  // One click: create the booking, then go straight to Flutterwave.
+  // Questions are answered on Zoom when the client picks their time.
+  async function handlePay(e: React.FormEvent) {
     e.preventDefault();
-    for (const q of questions) {
-      if (q.required && !answers[q.id]?.trim()) { setError(`Please answer: ${q.question}`); return; }
-    }
     setSubmitting(true); setError("");
     const res = await fetch("/api/bookings", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: session.id, client_name: name, client_email: email, phone: phone || null, answers }),
+      body: JSON.stringify({ session_id: session.id, client_name: name.trim(), client_email: email.trim() }),
     });
     const json = await res.json();
     if (!res.ok) { setError(json.error ?? "Something went wrong."); setSubmitting(false); return; }
-    setBookingId(json.bookingId);
-    setStep(json.requiresPayment ? "pay" : "done");
-    setSubmitting(false);
-  }
+    if (!json.requiresPayment) { setStep("done"); setSubmitting(false); return; }
 
-  async function handlePay() {
-    if (!bookingId) return;
-    setSubmitting(true); setError("");
-    const res = await fetch("/api/bookings/pay", {
+    const payRes = await fetch("/api/bookings/pay", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ booking_id: bookingId, currency }),
+      body: JSON.stringify({ booking_id: json.bookingId, currency }),
     });
-    const json = await res.json();
-    if (!res.ok) { setError(json.error ?? "Payment initialization failed."); setSubmitting(false); return; }
-    window.location.href = json.payment_url;
+    const payJson = await payRes.json();
+    if (!payRes.ok) { setError(payJson.error ?? "Payment initialization failed."); setSubmitting(false); return; }
+    window.location.href = payJson.payment_url;
   }
 
   // ── Left info panel ──────────────────────────────────────────────────────────
@@ -112,9 +100,8 @@ export default function BookingFlow({
 
       <ol className="mt-6 space-y-3 rounded-xl border border-gray-100 dark:border-white/5 bg-gray-50 dark:bg-white/3 px-4 py-4">
         {[
-          "Enter your details",
           session.is_free ? "Confirm your booking" : "Pay securely with Flutterwave",
-          "Pick a date and time that suits you on Zoom",
+          "Pick your date and time on Zoom and answer a few short questions",
         ].map((t, i) => (
           <li key={t} className="flex items-start gap-3 text-sm text-gray-600 dark:text-white/50">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-white">{i + 1}</span>
@@ -145,66 +132,31 @@ export default function BookingFlow({
   );
 
   // ── Pay ───────────────────────────────────────────────────────────────────────
-  if (step === "pay") return (
+  return (
     <div className="flex flex-col lg:flex-row gap-8 lg:gap-16">
       <InfoPanel />
-      <div className="flex-1 space-y-5 max-w-sm min-h-[420px]">
-        <button type="button" onClick={() => setStep("form")} className="flex items-center gap-1.5 text-sm text-gray-400 dark:text-white/30 hover:opacity-70 mb-1">
-          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
-          Back
-        </button>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Complete Payment</h2>
-        <p className="text-sm text-gray-500 dark:text-white/40">Once payment is confirmed, you&apos;ll pick a date and time that suits you on Zoom.</p>
-        {price && (
+      <form onSubmit={handlePay} className="flex-1 space-y-5 max-w-sm min-h-[420px]">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{session.is_free ? "Book your session" : "Make payment"}</h2>
+          <p className="mt-1 text-sm text-gray-500 dark:text-white/40">
+            {session.is_free
+              ? "Confirm below, then pick a date and time that suits you on Zoom."
+              : "Pay securely with Flutterwave. Right after, you'll pick your date and time on Zoom and answer a few short questions."}
+          </p>
+        </div>
+        {!session.is_free && price && (
           <div className="rounded-xl border border-gray-100 dark:border-white/8 bg-gray-50 dark:bg-white/3 px-4 py-3">
             <p className="text-xs text-gray-400 dark:text-white/30 mb-0.5">Amount due</p>
             <p className="text-2xl font-bold text-gray-900 dark:text-white">{price}</p>
           </div>
         )}
-        {error && <p className="text-sm text-red-400">{error}</p>}
-        <button onClick={handlePay} disabled={submitting} className="w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity">
-          {submitting ? "Redirecting…" : "Pay with Flutterwave →"}
-        </button>
-      </div>
-    </div>
-  );
-
-  // ── Form ──────────────────────────────────────────────────────────────────────
-  return (
-    <div className="flex flex-col lg:flex-row gap-8 lg:gap-16">
-      <InfoPanel />
-      <form onSubmit={handleSubmit} className="flex-1 space-y-4 max-w-sm min-h-[420px]">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Your details</h2>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-white/40 mb-1.5">Full Name *</label>
-          <input required value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" className={inputCls} />
+        <div className="space-y-3">
+          <input required value={name} onChange={e => setName(e.target.value)} placeholder="Full name" aria-label="Full name" className={inputCls} />
+          <input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email for your receipt" aria-label="Email" className={inputCls} />
         </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-white/40 mb-1.5">Email *</label>
-          <input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="your@email.com" className={inputCls} />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-white/40 mb-1.5">Phone (optional)</label>
-          <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+234…" className={inputCls} />
-        </div>
-        {questions.map(q => (
-          <div key={q.id}>
-            <label className="block text-xs font-medium text-gray-500 dark:text-white/40 mb-1.5">{q.question.replace(/\s*\*+\s*$/, "")}{q.required && " *"}</label>
-            {q.type === "textarea" ? (
-              <textarea required={q.required} value={answers[q.id] ?? ""} onChange={e => setAnswers(a => ({ ...a, [q.id]: e.target.value }))} rows={3} className={inputCls} />
-            ) : q.type === "select" ? (
-              <select required={q.required} value={answers[q.id] ?? ""} onChange={e => setAnswers(a => ({ ...a, [q.id]: e.target.value }))} className={inputCls}>
-                <option value="">Select…</option>
-                {(q.options ?? []).map(opt => <option key={opt} value={opt}>{opt}</option>)}
-              </select>
-            ) : (
-              <input required={q.required} value={answers[q.id] ?? ""} onChange={e => setAnswers(a => ({ ...a, [q.id]: e.target.value }))} className={inputCls} />
-            )}
-          </div>
-        ))}
         {error && <p className="text-sm text-red-400">{error}</p>}
         <button type="submit" disabled={submitting} className="w-full rounded-xl bg-brand py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity">
-          {submitting ? "Booking…" : session.is_free ? "Confirm Booking →" : "Continue to Payment →"}
+          {submitting ? "Redirecting…" : session.is_free ? "Confirm booking →" : `Pay ${price ?? ""} with Flutterwave →`}
         </button>
       </form>
     </div>

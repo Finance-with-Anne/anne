@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function AdminBookingNotifyEmail({ clientName, clientEmail, phone, service, date, time, answers, questions, isPaid, amountPaid, currency, notes }: Props) {
-  const hasAnswers = answers && questions && questions.length > 0;
+  const hasAnswers = !!answers && Object.keys(answers).length > 0 && !!questions && questions.length > 0;
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "";
   return (
     <html>

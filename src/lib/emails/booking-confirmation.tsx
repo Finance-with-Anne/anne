@@ -14,7 +14,7 @@ interface Props {
 }
 
 export function BookingConfirmationEmail({ clientName, service, date, time, googleMeetLink, zoomSchedulerLink, answers, questions, isPaid, notes }: Props) {
-  const hasAnswers = answers && questions && questions.length > 0;
+  const hasAnswers = !!answers && Object.keys(answers).length > 0 && !!questions && questions.length > 0;
   return (
     <html>
       <body style={{ fontFamily: "Arial, sans-serif", color: "#111", backgroundColor: "#fff", margin: 0, padding: 0 }}>
