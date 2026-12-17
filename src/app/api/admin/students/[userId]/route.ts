@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { lessonLevel, normalizeLevels } from "@/lib/course-levels";
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ userId: string }> }) {
   const supabase = await createClient();
@@ -9,10 +10,10 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ userId
 
   const { userId } = await params;
 
-  const [enrollmentsRes, progressRes, profileRes, authRes] = await Promise.all([
+  const [enrollmentsRes, progressRes, profileRes, authRes, extrasRes] = await Promise.all([
     supabaseAdmin
       .from("course_enrollments")
-      .select("id, course_id, enrolled_at, completed_at, course:courses(id, title, thumbnail_url, curriculum)")
+      .select("id, course_id, enrolled_at, completed_at, level, unlocked_lessons, locked_lessons, course:courses(id, title, thumbnail_url, curriculum, levels)")
       .eq("user_id", userId)
       .order("enrolled_at", { ascending: false }),
 
@@ -29,6 +30,12 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ userId
       .single(),
 
     supabaseAdmin.auth.admin.getUserById(userId),
+
+    supabaseAdmin
+      .from("member_extras")
+      .select("id, title, url, kind, note, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false }),
   ]);
 
   const enrollments = enrollmentsRes.data ?? [];
@@ -44,8 +51,17 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ userId
     );
     const courseProgress = progress.filter(p => p.course_id === e.course_id);
     const lastActivity = courseProgress[0]?.completed_at ?? null; // already sorted desc
+    const course = e.course as any;
     return {
       ...e,
+      course: course ? { id: course.id, title: course.title, thumbnail_url: course.thumbnail_url } : null,
+      levels: normalizeLevels(course?.levels),
+      // Lesson outline for the access editor (no video links or content)
+      outline: curriculum.map((sec: any) => ({
+        id: sec.id,
+        title: sec.title ?? "",
+        lessons: (sec.lessons ?? []).map((l: any) => ({ id: l.id, title: l.title ?? "", type: l.type ?? "video", level: lessonLevel(l) })),
+      })),
       totalLessons,
       lessonsCompleted: courseProgress.length,
       lastActivity,
@@ -79,6 +95,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ userId
     lastActive,
     activeDays,
     activityByDay,
+    extras: extrasRes.data ?? [],
   });
 }
 

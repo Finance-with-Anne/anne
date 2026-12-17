@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import Link from "next/link";
+import { studentEnrollmentsWithOpenLessons } from "@/lib/server/course-player";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Dashboard | Finance with Anne" };
@@ -13,11 +14,8 @@ export default async function AccountDashboardPage() {
 
   const [profileRes, enrollmentsRes, bookingsRes, progressRes, ordersRes] = await Promise.all([
     supabase.from("profiles").select("full_name").eq("id", user.id).single(),
-    supabase
-      .from("course_enrollments")
-      .select(`enrolled_at, completed_at, course:courses(id, title, thumbnail_url, level, curriculum, category:course_categories(name, color))`)
-      .eq("user_id", user.id)
-      .order("enrolled_at", { ascending: false }),
+    // Curriculum only includes lessons this student's level can open.
+    studentEnrollmentsWithOpenLessons(user.id, "id, title, thumbnail_url, level, category:course_categories(name, color)").then(data => ({ data })),
     supabase
       .from("bookings")
       .select(`id, status, notes, session:booking_sessions(title, duration_minutes, google_meet_link), slot:booking_slots(date, start_time)`)
@@ -56,7 +54,10 @@ export default async function AccountDashboardPage() {
   const downloadUrlById = new Map((purchasedProducts ?? []).map(p => [p.id, p.download_url]));
   // Courses live under My Courses, not Files & Materials
   const courseProductIds = new Set((purchasedProducts ?? []).filter(p => p.source_type === "course").map(p => p.id));
-  const fileItems = purchasedItems.filter(i => (i as { type?: string }).type !== "course" && !courseProductIds.has(i.id));
+  const fileItems = purchasedItems.filter(i => {
+    const t = (i as { type?: string }).type;
+    return t !== "course" && t !== "course_upgrade" && !courseProductIds.has(i.id);
+  });
   const purchasesReadyCount = fileItems.filter(i => downloadUrlById.get(i.id)).length;
   const purchasesPendingCount = fileItems.length - purchasesReadyCount;
 
@@ -77,8 +78,13 @@ export default async function AccountDashboardPage() {
     ? await supabaseAdmin.from("course_resources").select("id").in("course_id", enrolledCourseIds).in("type", ["file", "link"])
     : { data: [] as { id: string }[] };
 
-  const filesTotalCount = purchasedItems.length + pdfLessonsCount + (courseResources?.length ?? 0);
-  const filesReadyCount = purchasesReadyCount + pdfLessonsCount + (courseResources?.length ?? 0);
+  const { count: extrasCount } = await supabaseAdmin
+    .from("member_extras")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", user.id);
+
+  const filesTotalCount = fileItems.length + pdfLessonsCount + (courseResources?.length ?? 0) + (extrasCount ?? 0);
+  const filesReadyCount = purchasesReadyCount + pdfLessonsCount + (courseResources?.length ?? 0) + (extrasCount ?? 0);
 
   // Next upcoming booking
   const nextBooking = allBookings

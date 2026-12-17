@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { normalizeLevels } from "@/lib/course-levels";
 
 async function syncCourseProduct(course: any) {
   const { data: cat } = await supabaseAdmin
@@ -46,9 +47,10 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
   const { tag_ids, ...courseData } = body;
+  if (courseData.levels !== undefined) courseData.levels = normalizeLevels(courseData.levels);
 
   // curriculum is stored as JSONB directly on the courses row
-  const { data: course, error } = await supabase
+  const { data: course, error } = await supabaseAdmin
     .from("courses")
     .insert(courseData)
     .select()

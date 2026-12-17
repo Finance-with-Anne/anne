@@ -4,6 +4,7 @@ import { fulfillMoneyTrackerOrder } from "@/app/api/products/money-tracker/verif
 import { fulfillLbnOrder } from "@/app/api/products/legacy-builders-network/verify/route";
 import { fulfillShopOrder } from "@/app/api/shop/verify/route";
 import { fulfillBooking } from "@/app/api/bookings/verify/route";
+import { fulfillCourseUpgrade } from "@/app/api/courses/upgrade/verify/route";
 
 const WEBHOOK_SECRET = process.env.FLW_WEBHOOK_SECRET ?? "";
 
@@ -59,6 +60,8 @@ export async function POST(req: NextRequest) {
       result = await fulfillShopOrder(id, transactionId);
     } else if (txRef.startsWith("booking_")) {
       result = await fulfillBooking(id, transactionId);
+    } else if (txRef.startsWith("upgrade_")) {
+      result = await fulfillCourseUpgrade(id, transactionId);
     } else if (txRef.startsWith("course_")) {
       console.error("Webhook received a course tx_ref — not wired up, needs an order row first:", txRef);
     }

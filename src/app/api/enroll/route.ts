@@ -16,12 +16,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "courseId required" }, { status: 400 });
   }
 
-  // Use admin client to bypass RLS — auth is already verified above
+  // Self-enrolment is only for free courses. Paid courses are enrolled by the
+  // payment verify route or by an admin, never by the student directly.
+  const { data: course } = await supabaseAdmin
+    .from("courses")
+    .select("id, is_free, published")
+    .eq("id", courseId)
+    .maybeSingle();
+  if (!course || !course.published) {
+    return NextResponse.json({ error: "Course not found" }, { status: 404 });
+  }
+  if (!course.is_free) {
+    return NextResponse.json({ error: "This course needs to be purchased first." }, { status: 402 });
+  }
+
+  // ignoreDuplicates: re-enrolling must not reset an existing enrolment's level.
   const { error } = await supabaseAdmin
     .from("course_enrollments")
     .upsert(
       { user_id: user.id, course_id: courseId, enrolled_at: new Date().toISOString() },
-      { onConflict: "user_id,course_id" }
+      { onConflict: "user_id,course_id", ignoreDuplicates: true }
     );
 
   if (error) {

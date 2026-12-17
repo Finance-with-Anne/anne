@@ -7,6 +7,16 @@ import type { CourseCategory, CourseTag, Course } from "@/types";
 import RichTextEditor from "./RichTextEditor";
 import QuizEditor from "./QuizEditor";
 import { DEFAULT_PASS_MARK, normalizeQuestions, type QuizQuestion } from "@/lib/quiz";
+import { normalizeLevels } from "@/lib/course-levels";
+
+/** A course level as edited in the form (prices kept as typed strings). */
+interface WizardLevel {
+  name: string;
+  description: string;
+  price_ngn: string;
+  price_usd: string;
+  price_gbp: string;
+}
 
 function tmpId() { return Math.random().toString(36).slice(2); }
 
@@ -19,6 +29,8 @@ interface WizardLesson {
   duration: number;
   /** quiz lessons only: % needed to pass */
   pass_mark?: number;
+  /** access level needed to open this lesson (1 = everyone enrolled) */
+  level: number;
 }
 
 interface WizardSection {
@@ -86,6 +98,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
           content: l.content ?? "",
           duration: l.duration ?? 0,
           pass_mark: typeof l.pass_mark === "number" ? l.pass_mark : undefined,
+          level: Number(l.level) >= 1 ? Math.round(Number(l.level)) : 1,
         })),
       }));
     }
@@ -103,6 +116,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
             video_url: l.video_url ?? "",
             content: l.content ?? "",
             duration: l.duration ?? 0,
+            level: 1,
           })),
         }));
       }
@@ -119,6 +133,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
           video_url: l.video_url ?? "",
           content: l.content ?? "",
           duration: l.duration ?? 0,
+          level: 1,
         })),
       }];
     }
@@ -143,6 +158,40 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
     initialData?.requirements?.length ? initialData.requirements : [""]
   );
   const [certificate, setCertificate] = useState(initialData?.certificate ?? false);
+
+  // Access levels: Level 1 comes with the course price; higher levels are paid upgrades.
+  const [levels, setLevels] = useState<WizardLevel[]>(() =>
+    normalizeLevels((initialData as any)?.levels).map(l => ({
+      name: l.name,
+      description: l.description ?? "",
+      price_ngn: l.price_ngn ? String(l.price_ngn) : "",
+      price_usd: l.price_usd ? String(l.price_usd) : "",
+      price_gbp: l.price_gbp ? String(l.price_gbp) : "",
+    }))
+  );
+
+  function updateLevel(i: number, field: keyof WizardLevel, value: string) {
+    setLevels(ls => ls.map((l, idx) => idx === i ? { ...l, [field]: value } : l));
+  }
+
+  function addLevel() {
+    setLevels(ls => [...ls, { name: `Level ${ls.length + 1}`, description: "", price_ngn: "", price_usd: "", price_gbp: "" }]);
+  }
+
+  /** Only the top level can be removed; its lessons move down to the level below. */
+  function removeLastLevel() {
+    if (levels.length <= 1) return;
+    const remaining = levels.length - 1;
+    setLevels(ls => ls.slice(0, remaining));
+    setSections(secs => secs.map(sec => ({
+      ...sec,
+      lessons: sec.lessons.map(l => ({ ...l, level: Math.min(l.level || 1, remaining) })),
+    })));
+  }
+
+  function setSectionLevel(sid: string, rank: number) {
+    setSections(s => s.map(sec => sec.id === sid ? { ...sec, lessons: sec.lessons.map(l => ({ ...l, level: rank })) } : sec));
+  }
 
   // Always point to the latest autoSave closure so the debounce effect never goes stale
   const autoSaveFnRef = useRef<() => Promise<void>>(async () => {});
@@ -196,7 +245,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
 
   function addLesson(sid: string) {
     setSections(s => s.map(sec => sec.id === sid
-      ? { ...sec, lessons: [...sec.lessons, { id: tmpId(), title: "", type: "video", video_url: "", content: "", duration: 0 }] }
+      ? { ...sec, lessons: [...sec.lessons, { id: tmpId(), title: "", type: "video", video_url: "", content: "", duration: 0, level: 1 }] }
       : sec
     ));
   }
@@ -252,6 +301,7 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
           content: l.content || null,
           duration: l.duration,
           order: li,
+          level: Math.min(Math.max(1, l.level || 1), levels.length),
           ...(l.type === "quiz" ? { pass_mark: l.pass_mark ?? DEFAULT_PASS_MARK } : {}),
         })),
       })),
@@ -268,6 +318,14 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
       what_you_learn: whatYouLearn.filter(Boolean),
       requirements: requirements.filter(Boolean),
       certificate,
+      levels: levels.map((l, i) => ({
+        rank: i + 1,
+        name: l.name.trim() || `Level ${i + 1}`,
+        description: l.description.trim() || null,
+        price_ngn: i === 0 ? null : (parseFloat(l.price_ngn) || null),
+        price_usd: i === 0 ? null : (parseFloat(l.price_usd) || null),
+        price_gbp: i === 0 ? null : (parseFloat(l.price_gbp) || null),
+      })),
       published: !draft,
     };
   }
@@ -534,6 +592,17 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
                   placeholder="Section title"
                   className={`flex-1 text-sm font-semibold bg-transparent focus:outline-none ${heading}`}
                 />
+                {levels.length > 1 && section.lessons.length > 0 && (
+                  <select
+                    value=""
+                    onChange={e => { if (e.target.value) setSectionLevel(section.id, Number(e.target.value)); }}
+                    title="Set every lesson in this section to one level"
+                    className={`rounded-lg border px-2 py-1 text-xs focus:outline-none ${inputClass}`}
+                  >
+                    <option value="">Set section level…</option>
+                    {levels.map((lv, i) => <option key={i} value={i + 1}>{lv.name || `Level ${i + 1}`}</option>)}
+                  </select>
+                )}
                 {sections.length > 1 && (
                   <button
                     onClick={() => removeSection(section.id)}
@@ -560,6 +629,16 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
                         />
                         {justSaved && (
                           <span className="shrink-0 text-[10px] font-medium text-green-400 animate-pulse">✓ saved</span>
+                        )}
+                        {levels.length > 1 && (
+                          <select
+                            value={Math.min(lesson.level || 1, levels.length)}
+                            onChange={e => updateLesson(section.id, lesson.id, "level", Number(e.target.value))}
+                            title="Who can open this lesson"
+                            className={`shrink-0 rounded-lg border px-2 py-1 text-xs focus:outline-none ${inputClass}`}
+                          >
+                            {levels.map((lv, i) => <option key={i} value={i + 1}>{lv.name || `Level ${i + 1}`}</option>)}
+                          </select>
                         )}
                         {/* Type picker */}
                         <div className="flex gap-0.5 shrink-0">
@@ -848,6 +927,60 @@ export default function CourseWizard({ categories, tags, initialData }: CourseWi
                 </div>
               </>
             )}
+          </div>
+
+          {/* Access levels */}
+          <div className={`rounded-xl border p-5 space-y-4 ${card}`}>
+            <div>
+              <p className={`text-xs font-semibold uppercase tracking-wide ${labelClass}`}>Access Levels</p>
+              <p className={`mt-1 text-xs ${sub}`}>
+                Buying the course gives students the first level. Add higher levels to sell as upgrades, then pick each lesson&apos;s level in Curriculum.
+                Students see higher-level lessons with a lock and an upgrade button.
+              </p>
+            </div>
+            {levels.map((lv, i) => (
+              <div key={i} className={`rounded-lg border p-4 space-y-3 ${dark ? "border-white/10" : "border-gray-200"}`}>
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-bold w-5 shrink-0 ${sub}`}>{i + 1}</span>
+                  <input
+                    type="text" value={lv.name}
+                    onChange={e => updateLevel(i, "name", e.target.value)}
+                    placeholder={`Level ${i + 1}`}
+                    className={`flex-1 rounded-lg border px-3 py-2 text-sm focus:outline-none transition-colors ${inputClass}`}
+                  />
+                  {i > 0 && i === levels.length - 1 && (
+                    <button onClick={removeLastLevel} className="shrink-0 text-xs text-red-400/60 hover:text-red-400 transition-colors">Remove</button>
+                  )}
+                </div>
+                <input
+                  type="text" value={lv.description}
+                  onChange={e => updateLevel(i, "description", e.target.value)}
+                  placeholder="Short description (optional), e.g. Advanced trading lessons"
+                  className={`w-full rounded-lg border px-3 py-2 text-xs focus:outline-none transition-colors ${inputClass}`}
+                />
+                {i === 0 ? (
+                  <p className={`text-xs ${sub}`}>Included with the course price above.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {([["price_ngn", "Upgrade price (NGN ₦)", "100"], ["price_usd", "Upgrade price (USD $)", "0.01"], ["price_gbp", "Upgrade price (GBP £)", "0.01"]] as const).map(([field, label, stepVal]) => (
+                      <div key={field}>
+                        <label className={`block text-xs font-semibold mb-1.5 ${labelClass}`}>{label}</label>
+                        <input
+                          type="number" min="0" step={stepVal} value={lv[field]}
+                          onChange={e => updateLevel(i, field, e.target.value)}
+                          placeholder="Not for sale"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none transition-colors ${inputClass}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            <button
+              onClick={addLevel}
+              className={`text-xs font-semibold transition-colors ${dark ? "text-[#5b7cff] hover:text-white" : "text-[#0822C0] hover:text-[#0a2fd4]"}`}
+            >+ Add level</button>
           </div>
 
           {/* What you'll learn */}

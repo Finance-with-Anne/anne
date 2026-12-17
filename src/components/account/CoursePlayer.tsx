@@ -13,6 +13,22 @@ interface Lesson {
   content?: string;
   duration?: number;
   pass_mark?: number;
+  /** set by the server when this student cannot open the lesson */
+  locked?: boolean;
+  lock_reason?: "upgrade" | "locked";
+  required_level?: number;
+  required_level_name?: string;
+}
+
+interface PlayerLevel {
+  rank: number;
+  name: string;
+  description?: string | null;
+  price_ngn?: number | null;
+  price_usd?: number | null;
+  price_gbp?: number | null;
+  owned: boolean;
+  upgradeable: boolean;
 }
 
 interface Section {
@@ -29,6 +45,10 @@ interface Props {
   initialLessonId: string | null;
   completedLessonIds: string[];
   backHref?: string;
+  levels?: PlayerLevel[];
+  currentLevel?: number;
+  isPreview?: boolean;
+  justUpgraded?: boolean;
 }
 
 type Tab = "overview" | "announcements" | "reviews" | "support" | "resources" | "notes" | "quiz";
@@ -804,6 +824,125 @@ function QuizPanel({
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
+function LockIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+    </svg>
+  );
+}
+
+type Cur = "NGN" | "USD" | "GBP";
+const CUR_SYMBOL: Record<Cur, string> = { NGN: "₦", USD: "$", GBP: "£" };
+
+function levelPrices(level: PlayerLevel): { cur: Cur; amount: number }[] {
+  const out: { cur: Cur; amount: number }[] = [];
+  if (level.price_ngn) out.push({ cur: "NGN", amount: level.price_ngn });
+  if (level.price_usd) out.push({ cur: "USD", amount: level.price_usd });
+  if (level.price_gbp) out.push({ cur: "GBP", amount: level.price_gbp });
+  return out;
+}
+
+function UpgradeButton({ level, courseId, wide }: { level: PlayerLevel; courseId: string; wide?: boolean }) {
+  const prices = levelPrices(level);
+  const [cur, setCur] = useState<Cur | null>(prices[0]?.cur ?? null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const price = prices.find((p) => p.cur === cur);
+
+  async function pay() {
+    if (!cur) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/courses/upgrade/pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseId, level: level.rank, currency: cur }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.payment_url) throw new Error(json.error ?? "Could not start payment.");
+      window.location.href = json.payment_url;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not start payment.");
+      setBusy(false);
+    }
+  }
+
+  if (!price) return null;
+  return (
+    <div className={wide ? "w-full" : ""}>
+      <div className="flex items-center gap-2">
+        {prices.length > 1 && (
+          <select
+            value={cur ?? ""}
+            onChange={(e) => setCur(e.target.value as Cur)}
+            className="rounded-xl border border-gray-200 bg-white px-2 py-2.5 text-sm text-gray-700"
+            aria-label="Currency"
+          >
+            {prices.map((p) => <option key={p.cur} value={p.cur}>{p.cur}</option>)}
+          </select>
+        )}
+        <button
+          onClick={pay}
+          disabled={busy}
+          className={`${wide ? "flex-1" : ""} rounded-xl bg-[#0822C0] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0a2fd4] transition-colors disabled:opacity-50`}
+        >
+          {busy ? "Opening checkout…" : `Unlock ${level.name} · ${CUR_SYMBOL[price.cur]}${price.amount.toLocaleString()}`}
+        </button>
+      </div>
+      {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+function UpgradeOption({ level, courseId, lessonCount }: { level: PlayerLevel; courseId: string; lessonCount: number }) {
+  return (
+    <div className="rounded-2xl border border-gray-200 p-4">
+      <p className="text-sm font-bold text-gray-900">{level.name}</p>
+      <p className="text-xs text-gray-500 mb-3">
+        {level.description ? `${level.description} · ` : ""}{lessonCount} more lesson{lessonCount === 1 ? "" : "s"}
+      </p>
+      <UpgradeButton level={level} courseId={courseId} wide />
+    </div>
+  );
+}
+
+function LockedLessonPanel({
+  lesson, level, lockedCount, courseId, onSupport,
+}: {
+  lesson: Lesson; level: PlayerLevel | null; lockedCount: number; courseId: string; onSupport: () => void;
+}) {
+  const canBuy = lesson.lock_reason === "upgrade" && level?.upgradeable;
+  return (
+    <div className="flex min-h-full items-center justify-center bg-gray-50 px-6 py-16">
+      <div className="w-full max-w-md rounded-3xl border border-gray-100 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-[#0822C0]">
+          <LockIcon className="h-6 w-6 text-white" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900 mb-2">{lesson.title}</h2>
+        {lesson.lock_reason === "upgrade" ? (
+          <p className="text-sm text-gray-500 mb-6 leading-relaxed">
+            This lesson is part of <span className="font-semibold text-gray-800">{lesson.required_level_name ?? "a higher level"}</span>.
+            {lockedCount > 1 ? ` Upgrading unlocks ${lockedCount} lessons.` : ""}
+          </p>
+        ) : (
+          <p className="text-sm text-gray-500 mb-6 leading-relaxed">
+            This lesson isn&apos;t included on your account. Message Anne if you&apos;d like access.
+          </p>
+        )}
+        {canBuy && level ? (
+          <UpgradeButton level={level} courseId={courseId} wide />
+        ) : (
+          <button onClick={onSupport} className="w-full rounded-xl bg-[#0822C0] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0a2fd4] transition-colors">
+            Message Anne
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function CoursePlayer({
   courseId,
   courseTitle,
@@ -812,6 +951,10 @@ export default function CoursePlayer({
   initialLessonId,
   completedLessonIds: initial,
   backHref = "/account/courses",
+  levels = [],
+  currentLevel = 1,
+  isPreview = false,
+  justUpgraded = false,
 }: Props) {
   const router = useRouter();
   const supabase = createClient();
@@ -825,6 +968,11 @@ export default function CoursePlayer({
   const [activeTab, setActiveTab] = useState<Tab>("overview");
 
   const activeLesson = allLessons.find((l) => l.id === activeLessonId) ?? null;
+  const openLessons = allLessons.filter((l) => !l.locked);
+  const currentLevelName = levels.find((l) => l.rank === currentLevel)?.name ?? `Level ${currentLevel}`;
+  const nextUpgrade = levels.find((l) => l.upgradeable) ?? null;
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [showUpgradedBanner, setShowUpgradedBanner] = useState(justUpgraded);
 
   function selectLesson(lessonId: string) {
     setActiveLessonId(lessonId);
@@ -853,8 +1001,8 @@ export default function CoursePlayer({
       const newCompleted = new Set([...completed, activeLesson.id]);
       setCompleted(newCompleted);
       const idx = allLessons.findIndex((l) => l.id === activeLesson.id);
-      const isLastLesson = idx === allLessons.length - 1;
-      const allDone = allLessons.every(l => newCompleted.has(l.id));
+      const isLastLesson = activeLesson.id === openLessons[openLessons.length - 1]?.id;
+      const allDone = openLessons.every(l => newCompleted.has(l.id));
       if (isLastLesson && allDone) {
         // Issue certificate
         await supabase.from("course_certificates").upsert({ user_id: user?.id, course_id: courseId });
@@ -865,8 +1013,9 @@ export default function CoursePlayer({
     });
   }
 
-  const totalLessons = allLessons.length;
-  const doneCount = allLessons.filter((l) => completed.has(l.id)).length;
+  // Progress counts only lessons this student can open at their level.
+  const totalLessons = openLessons.length;
+  const doneCount = openLessons.filter((l) => completed.has(l.id)).length;
   const progress = totalLessons > 0 ? Math.round((doneCount / totalLessons) * 100) : 0;
 
   const idx = allLessons.findIndex((l) => l.id === activeLessonId);
@@ -914,6 +1063,21 @@ export default function CoursePlayer({
         </a>
         <div className="h-4 w-px bg-gray-200 shrink-0" />
         <span className="text-xs font-semibold text-gray-700 truncate flex-1">{courseTitle}</span>
+        {levels.length > 1 && (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline-flex items-center rounded-full bg-[#0822C0] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
+              {isPreview ? "Admin preview" : currentLevelName}
+            </span>
+            {!isPreview && nextUpgrade && (
+              <button
+                onClick={() => setUpgradeOpen(true)}
+                className="rounded-full border border-[#0822C0] px-3 py-1 text-[11px] font-semibold text-[#0822C0] hover:bg-[#0822C0] hover:text-white transition-colors"
+              >
+                Upgrade
+              </button>
+            )}
+          </div>
+        )}
         <div className="hidden sm:flex items-center gap-2.5 shrink-0">
           <div className="w-32 h-1.5 rounded-full bg-gray-100 overflow-hidden">
             <div className="h-full rounded-full bg-[#0822C0] transition-all duration-500" style={{ width: `${progress}%` }} />
@@ -961,6 +1125,28 @@ export default function CoursePlayer({
                       {(section.lessons ?? []).map((lesson, li) => {
                         const isActive = lesson.id === activeLessonId;
                         const isDone = completed.has(lesson.id);
+                        if (lesson.locked) {
+                          return (
+                            <li key={lesson.id}>
+                              <button
+                                onClick={() => selectLesson(lesson.id)}
+                                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${isActive ? "bg-gray-100 text-gray-700" : "hover:bg-gray-50 text-gray-400"}`}
+                              >
+                                <div className="h-5 w-5 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
+                                  <LockIcon className="h-3 w-3 text-gray-500" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <span className="text-xs font-medium leading-snug block truncate">
+                                    {si + 1}.{li + 1} {lesson.title}
+                                  </span>
+                                  <span className="text-[10px] text-gray-400">
+                                    {lesson.lock_reason === "upgrade" ? lesson.required_level_name ?? "Higher level" : "Not on your plan"}
+                                  </span>
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        }
                         return (
                           <li key={lesson.id}>
                             <button
@@ -1041,6 +1227,14 @@ export default function CoursePlayer({
               <div className="flex h-full items-center justify-center text-gray-400 text-sm">
                 Select a lesson to begin.
               </div>
+            ) : activeLesson.locked ? (
+              <LockedLessonPanel
+                lesson={activeLesson}
+                level={levels.find((l) => l.rank === activeLesson.required_level) ?? null}
+                lockedCount={allLessons.filter((l) => l.locked && l.lock_reason === "upgrade" && (l.required_level ?? 0) <= (activeLesson.required_level ?? 0)).length}
+                courseId={courseId}
+                onSupport={() => { const first = openLessons[0]; if (first) setActiveLessonId(first.id); setActiveTab("support"); }}
+              />
             ) : (
               <>
                 {/* ── Video area — edge to edge, black bg ── */}
@@ -1222,6 +1416,36 @@ export default function CoursePlayer({
           </div>
         </div>
       </div>
+
+      {showUpgradedBanner && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-2xl bg-green-600 px-5 py-3 text-sm font-semibold text-white shadow-xl">
+          You are now on {currentLevelName}. Your new lessons are unlocked.
+          <button onClick={() => setShowUpgradedBanner(false)} className="text-white/80 hover:text-white" aria-label="Close">×</button>
+        </div>
+      )}
+
+      {upgradeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setUpgradeOpen(false)} />
+          <div className="relative bg-white rounded-3xl shadow-2xl max-w-lg w-full p-8 border border-gray-100">
+            <h2 className="text-xl font-bold text-gray-900 mb-1">Upgrade your access</h2>
+            <p className="text-sm text-gray-500 mb-6">You are on {currentLevelName}. Pick a level to unlock more lessons.</p>
+            <div className="space-y-3">
+              {levels.filter((l) => l.upgradeable).map((l) => (
+                <UpgradeOption
+                  key={l.rank}
+                  level={l}
+                  courseId={courseId}
+                  lessonCount={allLessons.filter((x) => x.locked && x.lock_reason === "upgrade" && (x.required_level ?? 0) <= l.rank).length}
+                />
+              ))}
+            </div>
+            <button onClick={() => setUpgradeOpen(false)} className="mt-6 w-full rounded-2xl border border-gray-200 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50">
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── Course completion modal ── */}
       {showCompletion && (

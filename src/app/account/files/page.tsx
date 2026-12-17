@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { studentEnrollmentsWithOpenLessons } from "@/lib/server/course-player";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Files & Templates | Finance with Anne" };
@@ -56,7 +57,8 @@ export default async function AccountFilesPage() {
         .eq("id", item.id)
         .maybeSingle();
       // Courses live under My Courses, not Files
-      if ((item as { type?: string }).type === "course" || product?.source_type === "course") continue;
+      const itemType = (item as { type?: string }).type;
+      if (itemType === "course" || itemType === "course_upgrade" || product?.source_type === "course") continue;
       purchases.push({
         id: `${order.id}-${item.id}`,
         name: item.name,
@@ -67,10 +69,8 @@ export default async function AccountFilesPage() {
   }
 
   // Get enrolled course IDs + curriculum
-  const { data: enrollData } = await supabase
-    .from("course_enrollments")
-    .select("course:courses(id, title, curriculum)")
-    .eq("user_id", user.id);
+  // Curriculum only includes lessons this student's level can open.
+  const enrollData = await studentEnrollmentsWithOpenLessons(user.id, "id, title");
 
   const enrollments: Enrollment[] = (enrollData as unknown as Enrollment[]) ?? [];
   const enrolledIds = enrollments.map(e => e.course?.id).filter(Boolean) as string[];
@@ -86,6 +86,14 @@ export default async function AccountFilesPage() {
     : { data: [] };
 
   const resources = resourceData ?? [];
+
+  // Files and links Anne added for this person specifically
+  const { data: extrasData } = await supabaseAdmin
+    .from("member_extras")
+    .select("id, title, url, kind, note, created_at")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
+  const extras = extrasData ?? [];
 
   const files: FileItem[] = [];
 
@@ -143,6 +151,48 @@ export default async function AccountFilesPage() {
         <p className="text-sm text-gray-400 mt-1">Your purchased templates and course resources.</p>
       </div>
 
+      {/* ── Added for you by Anne ── */}
+      {extras.length > 0 && (
+        <div>
+          <h2 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+            <svg className="h-4 w-4 text-[#0822C0]" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
+            </svg>
+            Added for you by Anne
+          </h2>
+          <div className="rounded-2xl border border-gray-100 bg-white overflow-hidden">
+            <ul className="divide-y divide-gray-50">
+              {extras.map(x => {
+                const meta = kindMeta[x.kind === "link" ? "link" : "file"];
+                return (
+                  <li key={x.id} className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50/60 transition-colors">
+                    <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${meta.color}`}>
+                      <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d={meta.icon} />
+                      </svg>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-gray-900 truncate">{x.title}</p>
+                      <p className="text-xs text-gray-400 mt-0.5 truncate">
+                        {x.note || `Added ${new Date(x.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`}
+                      </p>
+                    </div>
+                    <a
+                      href={x.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#0822C0] text-xs font-semibold text-white px-3.5 py-2 hover:bg-[#0a2fd4] transition-colors"
+                    >
+                      Open
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {/* ── Purchased templates ── */}
       {purchases.length > 0 && (
         <div>
@@ -190,7 +240,7 @@ export default async function AccountFilesPage() {
       )}
 
       {/* ── Course files ── */}
-      {files.length === 0 && purchases.length === 0 ? (
+      {files.length === 0 && purchases.length === 0 && extras.length === 0 ? (
         // empty state — no purchases AND no course files
         <div className="rounded-3xl border border-gray-100 bg-white overflow-hidden">
           <div className="h-1.5 bg-gradient-to-r from-[#0822C0] via-blue-400 to-[#0822C0]/30" />

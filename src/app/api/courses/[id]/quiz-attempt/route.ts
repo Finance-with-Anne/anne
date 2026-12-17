@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { openLessonIds } from "@/lib/server/course-player";
 import { normalizeQuestions, passMarkFromCurriculum, type QuizResultItem } from "@/lib/quiz";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,6 +20,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     supabaseAdmin.from("courses").select("curriculum").eq("id", courseId).single(),
   ]);
   if (!quiz) return NextResponse.json({ error: "Quiz not found" }, { status: 404 });
+
+  const allowed = await openLessonIds(user, courseId, course?.curriculum);
+  if (!allowed?.has(lesson_id)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const questions = normalizeQuestions(quiz.questions);
   const results: QuizResultItem[] = questions.map((q, i) => {

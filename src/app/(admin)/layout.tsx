@@ -3,12 +3,15 @@ import AdminHeader from "@/components/admin/AdminHeader";
 import { AdminThemeProvider } from "@/lib/admin-theme";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { staffRole } from "@/lib/auth/roles";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/admin-login");
-  const userRole = (user?.user_metadata?.role as string | undefined) ?? "admin";
+  const role = staffRole(user);
+  if (!role) redirect("/");
+  const userRole: string = role;
   const userName = (user?.user_metadata?.name as string | undefined) ?? undefined;
   const userEmail = user?.email ?? undefined;
   const userAvatar = (user?.user_metadata?.avatar_url as string | undefined) ?? undefined;

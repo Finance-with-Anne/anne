@@ -1,6 +1,8 @@
+import { isStaff } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { openLessonIds } from "@/lib/server/course-player";
 import { forStudent, normalizeQuestions, validateQuestions } from "@/lib/quiz";
 
 async function getUser() {
@@ -9,20 +11,6 @@ async function getUser() {
   return user;
 }
 
-/** Same rule the admin area uses today: anyone who is not a student account. */
-function isStaff(user: { user_metadata?: Record<string, unknown> } | null) {
-  return !!user && user.user_metadata?.role !== "student";
-}
-
-async function isEnrolled(userId: string, courseId: string) {
-  const { data } = await supabaseAdmin
-    .from("course_enrollments")
-    .select("course_id")
-    .eq("user_id", userId)
-    .eq("course_id", courseId)
-    .maybeSingle();
-  return !!data;
-}
 
 /**
  * Students get questions without the answers (answers come back after they submit).
@@ -35,9 +23,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const edit = req.nextUrl.searchParams.get("edit") === "1";
   if (edit && !isStaff(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  if (!edit && !(await isEnrolled(user.id, id)) && !isStaff(user)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  // Students only get quizzes for lessons their level (or Anne) has unlocked.
+  const allowed = edit ? null : await openLessonIds(user, id);
+  if (!edit && !allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const { data } = await supabaseAdmin
     .from("course_quizzes")
@@ -45,7 +33,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     .eq("course_id", id);
 
   return NextResponse.json(
-    (data ?? []).map(q => {
+    (data ?? []).filter(q => !allowed || allowed.has(q.lesson_id)).map(q => {
       const questions = normalizeQuestions(q.questions);
       return { lesson_id: q.lesson_id, updated_at: q.updated_at, questions: edit ? questions : forStudent(questions) };
     })

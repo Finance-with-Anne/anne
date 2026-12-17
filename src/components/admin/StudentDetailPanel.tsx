@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useAdminTheme } from "@/lib/admin-theme";
+import StudentAccessEditor, { type AccessLevel, type AccessOutline, type AccessState } from "./StudentAccessEditor";
+import StudentExtras, { type Extra } from "./StudentExtras";
 
 type StudentDetail = {
   profile: { full_name: string | null; avatar_url: string | null; created_at: string } | null;
@@ -15,7 +17,13 @@ type StudentDetail = {
     totalLessons: number;
     lessonsCompleted: number;
     lastActivity: string | null;
+    level: number;
+    unlocked_lessons: string[];
+    locked_lessons: string[];
+    levels: AccessLevel[];
+    outline: AccessOutline;
   }[];
+  extras: Extra[];
   totalLessonsCompleted: number;
   lastActive: string | null;
   activeDays: number;
@@ -88,6 +96,14 @@ export default function StudentDetailPanel({
   const [loading, setLoading] = useState(true);
   const [deenrolling, setDeenrolling] = useState<string | null>(null);
   const [confirmDe, setConfirmDe] = useState<{ courseId: string; courseTitle: string } | null>(null);
+  const [accessOpen, setAccessOpen] = useState<string | null>(null);
+
+  function accessSaved(courseId: string, next: AccessState) {
+    setData(prev => prev ? {
+      ...prev,
+      enrollments: prev.enrollments.map(e => e.course_id === courseId ? { ...e, ...next } : e),
+    } : prev);
+  }
 
   const bg = dark ? "bg-[#0f1218]" : "bg-white";
   const border = dark ? "border-white/5" : "border-gray-200";
@@ -135,7 +151,7 @@ export default function StudentDetailPanel({
       <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" onClick={onClose} />
 
       {/* Panel */}
-      <div className={`fixed right-0 top-0 z-50 h-full w-full max-w-[480px] flex flex-col border-l shadow-2xl ${bg} ${border}`}
+      <div className={`fixed right-0 top-0 z-50 h-full w-full max-w-[560px] flex flex-col border-l shadow-2xl ${bg} ${border}`}
         style={{ animation: "slideInRight 0.22s ease-out" }}>
 
         {/* Header */}
@@ -241,7 +257,14 @@ export default function StudentDetailPanel({
                               </div>
                             )}
                             <div className="flex-1 min-w-0">
-                              <p className={`text-sm font-semibold truncate ${tText}`}>{courseTitle}</p>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <p className={`text-sm font-semibold truncate ${tText}`}>{courseTitle}</p>
+                                {e.levels.length > 1 && (
+                                  <span className="shrink-0 rounded-full bg-[#0822C0] px-2 py-0.5 text-[10px] font-bold text-white">
+                                    {e.levels.find(l => l.rank === e.level)?.name ?? `Level ${e.level}`}
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex items-center gap-3 mt-1">
                                 <span className={`text-xs ${tSub}`}>
                                   {e.lessonsCompleted}/{e.totalLessons} lessons
@@ -276,18 +299,38 @@ export default function StudentDetailPanel({
                               </p>
                             </div>
                             <button
+                              onClick={() => setAccessOpen(o => o === e.course_id ? null : e.course_id)}
+                              className="rounded-lg bg-[#0822C0] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0a2fd4] transition-colors"
+                            >
+                              {accessOpen === e.course_id ? "Close" : "Manage access"}
+                            </button>
+                            <button
                               onClick={() => setConfirmDe({ courseId: e.course_id, courseTitle })}
                               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${dark ? "text-red-400/70 hover:text-red-400 hover:bg-red-400/10 bg-white/5" : "text-red-400 hover:text-red-600 hover:bg-red-50 bg-gray-100"}`}
                             >
                               De-enroll
                             </button>
                           </div>
+
+                          {accessOpen === e.course_id && (
+                            <StudentAccessEditor
+                              userId={userId}
+                              courseId={e.course_id}
+                              levels={e.levels}
+                              outline={e.outline}
+                              initial={{ level: e.level, unlocked_lessons: e.unlocked_lessons, locked_lessons: e.locked_lessons }}
+                              dark={dark}
+                              onSaved={next => accessSaved(e.course_id, next)}
+                            />
+                          )}
                         </div>
                       );
                     })}
                   </div>
                 )}
               </div>
+
+              <StudentExtras userId={userId} initial={data.extras ?? []} dark={dark} />
             </div>
           )}
         </div>

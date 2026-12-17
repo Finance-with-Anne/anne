@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
     email: email.trim(),
     password: tempPassword,
     email_confirm: true,
+    app_metadata: { role: "editor" },
     user_metadata: { name: fullName, role: "editor", first_name: first_name.trim(), last_name: last_name?.trim() ?? "" },
   });
 

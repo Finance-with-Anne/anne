@@ -1,3 +1,4 @@
+import { isAdmin as isAdminUser } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -6,9 +7,10 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 // Student: get own thread (handled by RLS on client)
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const isAdmin = req.headers.get("x-admin") === "1";
-
-  const client = isAdmin ? supabaseAdmin : await createClient();
+  const client = await createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const isAdmin = req.headers.get("x-admin") === "1" && isAdminUser(user);
 
   const { data: messages } = await (isAdmin ? supabaseAdmin : (client as any))
     .from("course_support")
@@ -46,6 +48,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!message?.trim()) return NextResponse.json({ error: "Message is required" }, { status: 400 });
 
   const isAdminReply = is_admin === true;
+  if (isAdminReply && !isAdminUser(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const targetUserId = isAdminReply ? user_id : user.id;
   if (!targetUserId) return NextResponse.json({ error: "user_id required for admin reply" }, { status: 400 });
 

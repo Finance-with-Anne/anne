@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import CoursesClient from "./CoursesClient";
+import { studentEnrollmentsWithOpenLessons } from "@/lib/server/course-player";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My Courses | Finance with Anne" };
@@ -11,18 +12,8 @@ export default async function AccountCoursesPage() {
   if (!user) redirect("/auth");
 
   const [{ data: enrollments }, { data: progressRows }] = await Promise.all([
-    supabase
-      .from("course_enrollments")
-      .select(`
-        enrolled_at, completed_at,
-        course:courses(
-          id, title, thumbnail_url, level, description,
-          category:course_categories(name, color),
-          curriculum
-        )
-      `)
-      .eq("user_id", user.id)
-      .order("enrolled_at", { ascending: false }),
+    // Curriculum only includes lessons this student's level can open.
+    studentEnrollmentsWithOpenLessons(user.id, "id, title, thumbnail_url, level, description, category:course_categories(name, color)").then(data => ({ data })),
     supabase
       .from("lesson_progress")
       .select("course_id, lesson_id")

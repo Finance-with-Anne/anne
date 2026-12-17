@@ -1,3 +1,4 @@
+import { staffRole } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import ProfilePageClient from "@/components/admin/ProfilePage";
@@ -7,7 +8,7 @@ export default async function ProfilePage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const isEditor = (user.user_metadata?.role as string | undefined) === "editor";
+  const isEditor = staffRole(user) === "editor";
   let editorRecord: Record<string, string | null> | null = null;
 
   if (isEditor) {

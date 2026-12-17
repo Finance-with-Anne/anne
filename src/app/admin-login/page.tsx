@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { staffRole } from "@/lib/auth/roles";
 
 const slides = [
   {
@@ -70,9 +71,13 @@ export default function AuthPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       setError("Invalid email or password. Please try again.");
+      setLoading(false);
+    } else if (!staffRole(data.user)) {
+      await supabase.auth.signOut();
+      setError("This account does not have admin access.");
       setLoading(false);
     } else {
       router.push("/admin");

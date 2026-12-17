@@ -1,8 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { editorMayOpen, staffApiRequirement, staffRole } from "@/lib/auth/roles";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
+  const apiNeeds = pathname.startsWith("/api/") ? staffApiRequirement(pathname, request.method) : null;
+
+  // Public API routes pass straight through without a session lookup.
+  if (!isAdminPage && !apiNeeds) return NextResponse.next({ request });
 
   let supabaseResponse = NextResponse.next({ request });
 
@@ -28,35 +34,34 @@ export async function proxy(request: NextRequest) {
   );
 
   const { data: { user } } = await supabase.auth.getUser();
+  const role = staffRole(user);
 
-  // Not logged in → send to home (don't reveal admin exists)
-  if (!user && pathname.startsWith("/admin")) {
+  if (apiNeeds) {
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const allowed = role === "admin" || (apiNeeds === "editor" && role === "editor");
+    if (!allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return supabaseResponse;
+  }
+
+  // Admin pages. Not staff (logged out, or a customer account): send home and
+  // don't reveal the admin exists.
+  if (!role) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
+    url.search = "";
     return NextResponse.redirect(url);
   }
 
   // Editors can only access blog routes + profile/settings
-  if (user) {
-    const role = (user.user_metadata?.role as string | undefined) ?? "admin";
-    if (role === "editor" && pathname.startsWith("/admin")) {
-      const allowed =
-        pathname === "/admin/blog" ||
-        pathname.startsWith("/admin/blog/") ||
-        pathname === "/admin/profile" ||
-        pathname === "/admin/settings";
-
-      if (!allowed) {
-        const url = request.nextUrl.clone();
-        url.pathname = "/admin/blog";
-        return NextResponse.redirect(url);
-      }
-    }
+  if (role === "editor" && !editorMayOpen(pathname)) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/admin/blog";
+    return NextResponse.redirect(url);
   }
 
   return supabaseResponse;
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/api/:path*"],
 };

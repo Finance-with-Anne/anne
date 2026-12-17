@@ -1,3 +1,4 @@
+import { staffRole } from "@/lib/auth/roles";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import UsersPage from "@/components/admin/UsersPage";
@@ -36,7 +37,7 @@ export default async function AdminUsersPage() {
     email: u.email ?? "",
     full_name: profileMap.get(u.id)?.full_name ?? (u.user_metadata?.name as string | undefined) ?? null,
     avatar_url: profileMap.get(u.id)?.avatar_url ?? (u.user_metadata?.avatar_url as string | undefined) ?? null,
-    role: (u.user_metadata?.role as string | undefined) ?? "student",
+    role: staffRole(u) ?? "student",
     created_at: u.created_at,
     last_sign_in_at: u.last_sign_in_at ?? null,
     enrollments: enrollMap[u.id] ?? 0,
