@@ -1165,7 +1165,7 @@ export default function CoursePlayer({
                                 <span className="text-xs font-medium leading-snug block truncate">
                                   {si + 1}.{li + 1} {lesson.title}
                                 </span>
-                                {lesson.duration && (
+                                {!!lesson.duration && (
                                   <span className="text-[10px] text-gray-400">{lesson.duration} min</span>
                                 )}
                               </div>
