@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Course levels and unlocking videos</title>
+<meta name="claude:search" content="A short how-to guide for a course website admin: how to add paid levels to a course, put each video on a level, and unlock or lock videos and add bonus files for one student. Numbered steps in three parts with a quick summary at the top.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1024);--ink:light-dark(#141833,#eef0ff);--sub:light-dark(#4a5070,#b4b9d6);--blue:#0822C0;--band:light-dark(#0822C0,#0a1a8f);--line:light-dark(#e3e6f3,#262b4d);--box:light-dark(#f3f5ff,#161a38)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "DM Sans",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:#fff;padding:48px 20px 40px}
+.w{max-width:760px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.08;margin:0 0 14px}
+header p{margin:0;font-size:18px;color:#dfe4ff}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:28px}
+.sum div{background:#fff;color:#141833;border-radius:14px;padding:14px 16px;font-size:15px}
+.sum b{display:block;color:var(--blue);font-size:16px;margin-bottom:2px}
+main{padding:12px 20px 64px}
+h2{font-size:26px;line-height:1.15;margin:44px 0 6px}
+.lead{color:var(--sub);margin:0 0 16px}
+ol{padding-left:0;list-style:none;counter-reset:s;margin:0}
+ol li{counter-increment:s;position:relative;padding:12px 0 12px 48px;border-top:1px solid var(--line)}
+ol li::before{content:counter(s);position:absolute;left:0;top:12px;width:32px;height:32px;border-radius:50%;background:var(--blue);color:#fff;font-weight:700;display:grid;place-items:center;font-size:15px}
+.ui{font-weight:700}
+.tip{background:var(--box);border-left:4px solid var(--blue);border-radius:10px;padding:14px 16px;margin:18px 0 0;font-size:16px}
+</style></head><body>
+<header><div class="w">
+<h1>Course levels and unlocking videos</h1>
+<p>How to decide which videos each student can watch, charge for the higher levels, and give one person extra videos or files.</p>
+<div class="sum">
+<div><b>Levels</b>Buying the course gives Level 1. Higher levels are upgrades with their own price.</div>
+<div><b>Locked videos</b>Students see higher-level videos with a lock and a button to pay and unlock.</div>
+<div><b>One person</b>Unlock or lock any single video, or add a bonus file, for just that student.</div>
+</div></div></header>
+<main><div class="w">
+
+<h2>1. Add levels to a course</h2>
+<p class="lead">Do this once per course.</p>
+<ol>
+<li>Log in at the admin page and go to <span class="ui">Courses › All Courses</span>.</li>
+<li>Click <span class="ui">Edit</span> on the course.</li>
+<li>Click the third step at the top, <span class="ui">Pricing &amp; Publish</span>.</li>
+<li>Scroll to <span class="ui">Access Levels</span>. Level 1 is already there. It is what people get when they buy the course at the normal price. You can rename it, for example "Wealth Circle".</li>
+<li>Click <span class="ui">+ Add level</span>. Give it a name, for example "Wealth Circle Pro", and a short description.</li>
+<li>Type the <span class="ui">upgrade price</span> in Naira, and in dollars or pounds if you sell in those too. This is what a Level 1 student pays to move up. Leave a price empty if you don't want to sell that level online, and you can still give it to people yourself.</li>
+<li>Add more levels the same way if you need them.</li>
+<li>Click <span class="ui">Publish Course</span> to save.</li>
+</ol>
+
+<h2>2. Put each video on a level</h2>
+<p class="lead">Example: 100 videos, 80 on Level 1 and 20 on Level 2.</p>
+<ol>
+<li>In the same course, click the second step, <span class="ui">Curriculum</span>.</li>
+<li>Each video now has a small box beside its title showing its level. Every video starts on Level 1.</li>
+<li>Change the box to <span class="ui">Level 2</span> on the videos that should be locked for Level 1 students.</li>
+<li>Faster: if a whole section belongs to one level, use <span class="ui">Set section level…</span> at the top of that section to change all its videos at once.</li>
+<li>Click <span class="ui">Publish Course</span> to save.</li>
+</ol>
+<div class="tip">Level 1 students now see the Level 2 videos in their list with a lock. When they click one, they see the price and a button to unlock. Once they pay, the videos open straight away and the payment shows in Orders.</div>
+
+<h2>3. Change what one student can see</h2>
+<p class="lead">For someone who paid you directly, or anyone you want to treat differently.</p>
+<ol>
+<li>Go to <span class="ui">Courses › Students</span>.</li>
+<li>Click the student's name. Their profile opens on the right.</li>
+<li>Under their course, click <span class="ui">Manage access</span>.</li>
+<li>To move them up a level, change <span class="ui">Level</span> at the top. That opens every video on that level for them.</li>
+<li>To open or close a single video for this person only, click the switch beside it. Blue means they can watch it. A small orange "Unlocked" or "Locked" tag marks the videos you changed by hand.</li>
+<li>Click <span class="ui">Save access</span>. They see the change the next time they open the course.</li>
+</ol>
+<div class="tip">Not in the list yet? Click <span class="ui">Enroll Student</span> on the Students page, type their email (they need an account on the site) and pick the course. They start on Level 1, and you can then raise their level as above.</div>
+
+<h2>4. Give one student a bonus file or link</h2>
+<ol>
+<li>Open the student's profile as in part 3 and scroll to <span class="ui">Extras for this person</span>.</li>
+<li>Type a title, for example "Monthly budget template".</li>
+<li>Paste a link (Google Drive, YouTube and so on) or click <span class="ui">Upload</span> to add a file from your computer.</li>
+<li>Add a short note if you like, then click <span class="ui">Add for this person</span>.</li>
+<li>It appears on their <span class="ui">Files</span> page under "Added for you by Anne". Click <span class="ui">Remove</span> to take it away again.</li>
+</ol>
+
+<h2>Try it first</h2>
+<p>A practice student is set up so you can test without touching real customers. Ask your web team for its login, change its level or switch a video on, then log in as that student to see what they see. Delete it from the Students list when you are done.</p>
+</div></main>
+</body></html>
